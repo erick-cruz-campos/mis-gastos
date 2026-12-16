@@ -1241,6 +1241,7 @@ function secCard() {
   return `<div class="card sect"><h3>Seguridad ${on ? '<span class="chip ok">Activada</span>' : '<span class="chip warn">Sin contraseña</span>'}</h3>
    <div class="setrow"><div><b>Usuario y contraseña</b><span class="small mute">${on ? 'La app pide el usuario «' + esc(VA.sec.user) + '» y contraseña al abrir. Tus datos se guardan cifrados.' : 'Pide usuario y contraseña al abrir la app y cifra todos tus datos.'}</span></div>${on ? '<div class="btns"><button class="btn" data-act="sec-change">Cambiar</button><button class="btn" data-act="lock">Bloquear ahora</button></div>' : `<button class="btn p" data-act="sec-on" ${cryptoOK ? '' : 'disabled'}>Activar</button>`}</div>
    ${on ? `<div class="setrow"><div><b>Bloqueo automático</b><span class="small mute">Se bloquea si no la usas o si sales de la app por este tiempo.</span></div><div class="seg">${[[1, '1 min'], [5, '5 min'], [15, '15 min'], [30, '30 min'], [0, 'Nunca']].map(([v, n]) => `<button class="${Number(st.lockMin ?? 5) === v ? 'on' : ''}" data-act="set" data-k="lockMin" data-v="${v}">${n}</button>`).join('')}</div></div>
+   <div class="setrow"><div><b>Código de autenticador (2 pasos)</b><span class="small mute">${st.totp ? 'Activado. Ver o copiar contraseñas acepta el código de 6 dígitos de tu app.' : 'Usa Google Authenticator u otra app para confirmar con un código de 6 dígitos al ver tus contraseñas.'}</span></div>${st.totp ? '<button class="btn" data-act="totp-off">Quitar</button>' : '<button class="btn p" data-act="totp-on">Activar</button>'}</div>
    <div class="setrow"><div><b>Código de recuperación</b><span class="small mute">Sirve para entrar si olvidas tu contraseña.</span></div><button class="btn" data-act="sec-code">Generar uno nuevo</button></div>` : ''}
    <div class="setrow"><div><b>Ocultar importes</b><span class="small mute">Muestra ***** en lugar de saldos y montos. También con el botón del ojo arriba.</span></div><div class="seg">${[[false, 'Mostrar'], [true, 'Ocultar']].map(([v, n]) => `<button class="${!!st.hideAmounts === v ? 'on' : ''}" data-act="set" data-k="hideAmounts" data-v="${v}">${n}</button>`).join('')}</div></div>
    ${on ? '<div class="setrow"><div><b>Desactivar la seguridad</b><span class="small mute">Quita la contraseña y el cifrado.</span></div><button class="btn d" data-act="sec-off">Desactivar</button></div>' : ''}
@@ -1251,6 +1252,60 @@ function secCard() {
     <li>Se bloquea sola por inactividad y oculta el contenido cuando cambias de app.</li>
     <li>Los respaldos se descargan cifrados con la misma contraseña.</li>
     <li>Si olvidas la contraseña y el código de recuperación, nadie puede recuperar tus datos.</li></ul></details></div>`;
+}
+
+/* ---------- segundo factor: código de autenticador (TOTP, RFC 6238) ---------- */
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const b32enc = u => { let bits = 0, val = 0, out = ''; for (const b of u) { val = (val << 8) | b; bits += 8; while (bits >= 5) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits) out += B32[(val << (5 - bits)) & 31]; return out; };
+const b32dec = s => { s = s.replace(/[^A-Z2-7]/gi, '').toUpperCase(); let bits = 0, val = 0; const out = []; for (const c of s) { val = (val << 5) | B32.indexOf(c); bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } } return new Uint8Array(out); };
+async function totpAt(secret, step) {
+  const key = await crypto.subtle.importKey('raw', b32dec(secret), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  const msg = new Uint8Array(8); let x = step; for (let i = 7; i >= 0; i--) { msg[i] = x & 255; x = Math.floor(x / 256); }
+  const h = new Uint8Array(await crypto.subtle.sign('HMAC', key, msg)); const o = h[19] & 15;
+  return String((((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6).padStart(6, '0');
+}
+async function totpOK(secret, code) { code = String(code).replace(/\D/g, ''); if (code.length !== 6) return false; const st = Math.floor(Date.now() / 30000); for (const d of [-1, 0, 1]) if (await totpAt(secret, st + d) === code) return true; return false; }
+// Pide contraseña de la app o código del autenticador antes de una acción sensible
+function verifyThen(title, fn) {
+  const has2 = !!S.settings.totp;
+  let mode = has2 ? 'code' : 'pass';
+  const draw = dlg => {
+    $('#vbody', dlg).innerHTML = (has2 ? `<div class="seg fill" style="margin-bottom:12px"><button type="button" class="${mode === 'code' ? 'on' : ''}" data-vm="code">Código del autenticador</button><button type="button" class="${mode === 'pass' ? 'on' : ''}" data-vm="pass">Contraseña</button></div>` : '') +
+      `<form class="f" id="vf" onsubmit="return false" style="grid-template-columns:minmax(0,1fr)">${mode === 'code' ? `<label>Código de 6 dígitos<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123 456" style="font-size:22px;letter-spacing:4px;text-align:center"></label>` : pwField('vp', 'Contraseña de la app', 'current-password')}<p class="lockerr" id="vferr"></p></form>`;
+    bindPw(dlg); $$('[data-vm]', dlg).forEach(b => b.onclick = () => { mode = b.dataset.vm; draw(dlg); });
+    setTimeout(() => $('#vf input', dlg)?.focus(), 30);
+    $('#vf', dlg).onsubmit = e => { e.preventDefault(); $('#vgo2', dlg).click(); };
+  };
+  modal(title, `<p class="help">Por seguridad confirma que eres tú${has2 ? ' con el código de tu app autenticadora o tu contraseña' : ' con tu contraseña'}.</p><div id="vbody"></div>`, '<button class="btn" data-close="1">Cancelar</button><button class="btn p" id="vgo2">Confirmar</button>', dlg => {
+    draw(dlg);
+    $('#vgo2', dlg).onclick = async () => {
+      const fl = readFails(), err = $('#vferr', dlg);
+      if (Date.now() < fl.until) { err.textContent = 'Demasiados intentos. Espera ' + Math.ceil((fl.until - Date.now()) / 1000) + ' s'; return; }
+      let ok = false;
+      try {
+        if (mode === 'code') ok = await totpOK(S.settings.totp, $('[name=code]', dlg).value);
+        else { const raw = await unwrapRaw(VA.sec.wp, $('[name=vp]', dlg).value); raw.fill(0); ok = true; }
+      } catch (e) { ok = false; }
+      if (!ok) { const n = fl.n + 1; writeFails({ n, until: n >= 5 ? Date.now() + 30000 * 2 ** (n - 5) : 0 }); err.textContent = mode === 'code' ? 'Código incorrecto o vencido' : 'Contraseña incorrecta'; return; }
+      writeFails({ n: 0, until: 0 }); closeModal(); fn();
+    };
+  });
+}
+async function totpSetup() {
+  if (!VA.key) return;
+  const secret = b32enc(rnd(20));
+  const label = encodeURIComponent((S.settings.name || 'Mis Gastos') + ':' + VA.sec.user);
+  const uri = `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(S.settings.name || 'Mis Gastos')}&algorithm=SHA1&digits=6&period=30`;
+  let qr = '';
+  try { await loadScript('vendor/qrcode.js'); const q = qrcode(0, 'M'); q.addData(uri); q.make(); qr = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch (e) {}
+  modal('Activar código de autenticador', `<p class="help">1. Instala Google Authenticator, Microsoft Authenticator o la app que prefieras.<br>2. Toca “+” y escanea este código QR, o elige “Ingresar clave” y escribe la clave.<br>3. Escribe el código de 6 dígitos que aparece para confirmar.</p>
+    ${qr ? `<div class="qr">${qr}</div>` : ''}<div class="code" style="font-size:16px">${esc(secret.match(/.{1,4}/g).join(' '))}</div>
+    <div class="btns" style="justify-content:center;margin:10px 0"><button type="button" class="btn sm" id="tcopy">Copiar clave</button></div>
+    <form class="f" id="tf" onsubmit="return false" style="grid-template-columns:minmax(0,1fr)"><label>Código de 6 dígitos<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" style="font-size:22px;letter-spacing:4px;text-align:center"></label><p class="lockerr" id="terr"></p></form>`,
+    '<button class="btn" data-close="1">Cancelar</button><button class="btn p" id="tgo">Activar</button>', dlg => {
+      $('#tcopy', dlg).onclick = () => copySecret(secret, 'Clave');
+      $('#tgo', dlg).onclick = async () => { if (!(await totpOK(secret, $('[name=code]', dlg).value))) { $('#terr', dlg).textContent = 'El código no coincide. Revisa que la hora de tu celular sea automática.'; return; } S.settings.totp = secret; closeModal(); saveSettings(); toast('Código de autenticador activado'); };
+    });
 }
 
 /* ---------- contraseñas (bóveda) ---------- */
@@ -1267,15 +1322,15 @@ V.claves = () => {
   const head = `<div class="ph"><h2>Contraseñas</h2>${VA.sec && vaultOpen() ? '<button class="btn p" data-act="new-pw">+ Contraseña</button>' : ''}</div>
   <p class="help">Guarda aquí los accesos de tus servicios (Netflix, GitHub, correo…). Se guardan cifrados con tu contraseña de la app y te la volvemos a pedir al entrar a esta sección. No guardes NIP ni números completos de tarjetas.</p>`;
   if (!VA.sec) return head + `<div class="card empty"><b>Primero activa la seguridad</b>Para guardar contraseñas, la app necesita estar protegida con usuario y contraseña, así todo queda cifrado.<br><button class="btn p" style="margin-top:12px" data-act="sec-on">Activar seguridad</button></div>`;
-  if (!vaultOpen()) return head + `<div class="card" style="max-width:420px"><h3>Confirma que eres tú</h3><form class="f" id="vauth" onsubmit="return false" style="grid-template-columns:minmax(0,1fr)">${pwField('vp', 'Contraseña de la app', 'current-password')}<p class="lockerr" id="verr"></p><button class="btn p" id="vgo" type="submit">Abrir contraseñas</button></form></div>`;
+  if (!vaultOpen()) return head + `<div class="card" style="max-width:420px"><h3>Confirma que eres tú</h3>${S.settings.totp ? '<p class="small mute" style="margin-top:0">Escribe tu contraseña o el código de 6 dígitos de tu app autenticadora.</p>' : ''}<form class="f" id="vauth" onsubmit="return false" style="grid-template-columns:minmax(0,1fr)">${pwField('vp', S.settings.totp ? 'Contraseña o código' : 'Contraseña de la app', 'current-password')}<p class="lockerr" id="verr"></p><button class="btn p" id="vgo" type="submit">Abrir contraseñas</button></form></div>`;
   const list = S.vault.filter(v => !vq || (v.site + ' ' + v.user + ' ' + (v.notes || '')).toLowerCase().includes(vq.toLowerCase())).sort((a, b) => a.site.localeCompare(b.site, 'es'));
   return head + `<div class="filters"><input type="search" id="vq" placeholder="Buscar servicio o usuario" value="${esc(vq)}" aria-label="Buscar"></div>
   <div class="card">${list.length ? list.map(v => `<div class="row vrow"><div class="ic" style="background:${esc(v.color || 'var(--pri)')}">${esc((v.site || '?').slice(0, 2))}</div><div class="mid"><div class="t">${esc(v.site)}</div><div class="d">${esc(v.user || 'Sin usuario')}</div><div class="d num vpw" id="pw-${esc(v.id)}">••••••••••</div></div>
     <div class="btns"><button class="btn sm" data-act="pw-show" data-id="${esc(v.id)}">Ver</button><button class="btn sm" data-act="pw-copy" data-id="${esc(v.id)}">Copiar</button><button class="btn sm" data-act="pw-edit" data-id="${esc(v.id)}">Editar</button></div></div>`).join('') : `<div class="empty"><b>${S.vault.length ? 'Sin resultados' : 'Aún no tienes contraseñas'}</b>${S.vault.length ? '' : 'Toca “+ Contraseña” para guardar la primera.'}</div>`}</div>
-  <p class="small mute">Por seguridad, esta sección se cierra sola a los 2 minutos y las contraseñas visibles se ocultan a los 15 segundos.</p>`;
+  <p class="small mute">Para ver, copiar o editar cada contraseña te pedimos tu contraseña${S.settings.totp ? ' o el código de tu app autenticadora' : ''}. Se ocultan a los 15 segundos y la sección se cierra a los 2 minutos.${S.settings.totp ? '' : ' Puedes activar un código de autenticador en Configuración → Seguridad.'}</p>`;
 };
 function bindVault() {
-  const f = $('#vauth'); if (f) { bindPw(f); setTimeout(() => $('[name=vp]', f)?.focus(), 50); f.onsubmit = async e => { e.preventDefault(); const fl = readFails(); if (Date.now() < fl.until) { $('#verr').textContent = 'Espera ' + Math.ceil((fl.until - Date.now()) / 1000) + ' s'; return; } try { const raw = await unwrapRaw(VA.sec.wp, $('[name=vp]', f).value); raw.fill(0); writeFails({ n: 0, until: 0 }); VUNLOCK = Date.now(); render(); setTimeout(() => { if (view === 'claves') render(); }, VREAUTH + 500); } catch (x) { const n = fl.n + 1; writeFails({ n, until: n >= 5 ? Date.now() + 30000 * 2 ** (n - 5) : 0 }); $('#verr').textContent = 'Contraseña incorrecta'; } }; }
+  const f = $('#vauth'); if (f) { bindPw(f); setTimeout(() => $('[name=vp]', f)?.focus(), 50); f.onsubmit = async e => { e.preventDefault(); const fl = readFails(); if (Date.now() < fl.until) { $('#verr').textContent = 'Espera ' + Math.ceil((fl.until - Date.now()) / 1000) + ' s'; return; } try { const val = $('[name=vp]', f).value; if (!(S.settings.totp && /^\s*\d{3}\s?\d{3}\s*$/.test(val) && await totpOK(S.settings.totp, val))) { const raw = await unwrapRaw(VA.sec.wp, val); raw.fill(0); } writeFails({ n: 0, until: 0 }); VUNLOCK = Date.now(); render(); setTimeout(() => { if (view === 'claves') render(); }, VREAUTH + 500); } catch (x) { const n = fl.n + 1; writeFails({ n, until: n >= 5 ? Date.now() + 30000 * 2 ** (n - 5) : 0 }); $('#verr').textContent = 'Contraseña incorrecta'; } }; }
   const q = $('#vq'); if (q) q.oninput = () => { vq = q.value; const p = q.selectionStart; render(); const n = $('#vq'); n.focus(); n.setSelectionRange(p, p); };
 }
 function pwForm(v = {}) {
@@ -1348,9 +1403,11 @@ document.addEventListener('click', e => {
     case 'sec-off': return secForm('off');
     case 'lock': return lockNow();
     case 'new-pw': return pwForm();
-    case 'pw-edit': return pwForm(S.vault.find(x => x.id === id));
-    case 'pw-copy': { if (!vaultOpen()) return render(); const v = S.vault.find(x => x.id === id); return copySecret(v.pass || '', 'Contraseña'); }
-    case 'pw-show': { if (!vaultOpen()) return render(); const v = S.vault.find(x => x.id === id), el2 = $('#pw-' + CSS.escape(id)); if (!el2) return; el2.textContent = v.pass || '(vacía)'; setTimeout(() => { if (el2.isConnected) el2.textContent = '••••••••••'; }, 15000); return; }
+    case 'pw-edit': { const v = S.vault.find(x => x.id === id); return verifyThen('Editar ' + v.site, () => pwForm(v)); }
+    case 'totp-on': return totpSetup();
+    case 'totp-off': return verifyThen('Quitar código de autenticador', () => { S.settings.totp = ''; saveSettings(); toast('Código de autenticador desactivado'); });
+    case 'pw-copy': { if (!vaultOpen()) return render(); const v = S.vault.find(x => x.id === id); return verifyThen('Copiar contraseña de ' + v.site, () => copySecret(v.pass || '', 'Contraseña')); }
+    case 'pw-show': { if (!vaultOpen()) return render(); const v = S.vault.find(x => x.id === id); return verifyThen('Ver contraseña de ' + v.site, () => { const el2 = $('#pw-' + CSS.escape(id)); if (!el2) return; el2.textContent = v.pass || '(vacía)'; setTimeout(() => { if (el2.isConnected) el2.textContent = '••••••••••'; }, 15000); }); }
     case 'notif': if ('Notification' in window) Notification.requestPermission().then(p => { S.settings.notif = p === 'granted'; saveSettings(); }); return;
   }
 });
