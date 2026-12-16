@@ -1,0 +1,9 @@
+# Mis Gastos
+
+App personal para controlar gastos en efectivo, débito y tarjetas de crédito, con avisos de pago, calendario, reportes en PDF y Excel, y seguridad con usuario y contraseña.
+
+Funciona sin internet una vez instalada. Todos los datos se guardan **solo en el teléfono** donde la instalas (cifrados si activas la contraseña). Haz respaldos desde Configuración.
+
+## Instalar
+- **Android (Chrome):** abre la página, toca el menú ⋮ → “Instalar aplicación”.
+- **iPhone (Safari):** abre la página, toca Compartir → “Agregar a inicio”.
