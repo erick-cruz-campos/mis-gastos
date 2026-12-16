@@ -660,7 +660,7 @@ V.ajustes = () => {
    <p><b>iPhone (Safari):</b> abre la app, toca Compartir y elige “Agregar a inicio”.</p>
    <p class="mute">Esta versión funciona sin internet y guarda tus datos en este dispositivo. Haz respaldos seguido.</p></div></div>`}
   <div class="card sect"><h3>Versión y actualizaciones</h3>
-   <div class="setrow"><div><b>Versión ${APP_VERSION}</b><span class="small mute">${inFrame ? 'Dentro de Claude la app se actualiza sola y tus datos se quedan en tu cuenta.' : 'Cuando haya una versión nueva te aparece un aviso con el botón Actualizar. Antes de instalarla se guarda un respaldo de tus datos en el teléfono.'}</span></div>${inFrame ? '' : '<button class="btn" data-act="check-upd">Buscar actualización</button>'}</div>
+   ${!inFrame ? (() => { try { const x = JSON.parse(localStorage.getItem(LSA) || 'null'); return x ? '<div class="setrow"><div><b>Activación</b><span class="small mute">Activada' + (x.n ? ' para ' + esc(x.n) : '') + (x.exp ? ' hasta el ' + fdate(ymd(new Date(x.exp))) : '') + '.</span></div></div>' : ''; } catch (e) { return ''; } })() : ''}<div class="setrow"><div><b>Versión ${APP_VERSION}</b><span class="small mute">${inFrame ? 'Dentro de Claude la app se actualiza sola y tus datos se quedan en tu cuenta.' : 'Cuando haya una versión nueva te aparece un aviso con el botón Actualizar. Antes de instalarla se guarda un respaldo de tus datos en el teléfono.'}</span></div>${inFrame ? '' : '<button class="btn" data-act="check-upd">Buscar actualización</button>'}</div>
    ${!inFrame && localStorage.getItem('cg-respaldo-previo') ? '<div class="setrow"><div><b>Respaldo previo a la última actualización</b><span class="small mute">Si algo no se ve bien después de actualizar, puedes regresar tus datos a como estaban.</span></div><button class="btn" data-act="prev-restore">Recuperar</button></div>' : ''}
    <details class="small mute"><summary style="cursor:pointer;font-weight:700;color:var(--ink);min-height:32px">Novedades de esta versión</summary><ul style="margin:6px 0 0;padding-left:20px">${NOVEDADES.map(n => '<li>' + esc(n) + '</li>').join('')}</ul></details></div>
   <div class="card sect"><h3>Tus datos</h3>
@@ -1359,8 +1359,8 @@ function pwForm(v = {}) {
 }
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
-const APP_VERSION = '1.5.0';
-const NOVEDADES = ['Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const APP_VERSION = '1.6.0';
+const NOVEDADES = ['Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
@@ -1444,6 +1444,46 @@ function setupUpdates() {
   }).catch(() => {});
 }
 
+/* ---------- activación: solo quien tenga un código firmado por el dueño puede usar la app instalada ---------- */
+const ACT_PUB = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEnRzUsQtUcl4mhzz1MUsuczDqhgYS8fUlXvzbZ0TDi8AkMXvyDp2MDG0yQBAKHtoEfqu7+aiGfRBzDJt81jBCEQ==';
+const LSA = 'cg-activacion-v1';
+const b64u = s => unb64(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
+async function verifyActivation(code) {
+  try {
+    code = String(code || '').trim().replace(/^.*#activar=/, '').replace(/\s/g, '');
+    const [p, sg] = code.split('.'); if (!p || !sg) return null;
+    const key = await crypto.subtle.importKey('spki', unb64(ACT_PUB), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, b64u(sg), te.encode(p));
+    if (!ok) return null;
+    const info = JSON.parse(td.decode(b64u(p)));
+    if (info.exp && Date.now() > info.exp) return null;
+    return { code, ...info };
+  } catch (e) { return null; }
+}
+async function activationGate() {
+  if (inFrame || !cryptoOK) return true;
+  const h = decodeURIComponent(location.hash || '');
+  if (h.startsWith('#activar=')) { const a = await verifyActivation(h); history.replaceState(null, '', location.pathname + '#inicio'); if (a) { try { localStorage.setItem(LSA, JSON.stringify(a)); } catch (e) {} return true; } }
+  try { const a = JSON.parse(localStorage.getItem(LSA) || 'null'); if (a && await verifyActivation(a.code)) return true; } catch (e) {}
+  document.body.classList.add('locked');
+  const el = document.createElement('div'); el.id = 'lock'; document.body.appendChild(el);
+  el.innerHTML = `<div class="lockbox"><div class="lockhd"><div class="logo">${lockSvg.replace('currentColor', '#fff')}</div><h2>Activa tu app</h2><p>Esta app es de uso privado. Pide tu código o enlace de activación a quien te la compartió.</p></div>
+   <form class="f" id="actf" style="grid-template-columns:minmax(0,1fr)"><label>Código o enlace de activación<textarea name="code" rows="3" autocomplete="off" autocapitalize="none" spellcheck="false" style="font-family:ui-monospace,Menlo,monospace;font-size:14px"></textarea></label>
+   <p class="lockerr" id="acterr" role="alert"></p><button class="btn p" type="submit" style="width:100%">Activar</button></form></div>`;
+  return new Promise(res => {
+    const onHash = async () => { const hh = decodeURIComponent(location.hash || ''); if (!hh.startsWith('#activar=')) return; const a = await verifyActivation(hh); history.replaceState(null, '', location.pathname + '#inicio'); if (!a) { $('#acterr', el).textContent = 'Enlace no válido o vencido'; return; } try { localStorage.setItem(LSA, JSON.stringify(a)); } catch (x) {} window.removeEventListener('hashchange', onHash); el.remove(); document.body.classList.remove('locked'); res(true); };
+    window.addEventListener('hashchange', onHash);
+    $('#actf', el).onsubmit = async e => {
+      e.preventDefault(); const fl = readFails();
+      if (Date.now() < fl.until) { $('#acterr', el).textContent = 'Espera ' + Math.ceil((fl.until - Date.now()) / 1000) + ' s'; return; }
+      const a = await verifyActivation($('[name=code]', el).value);
+      if (!a) { const n = fl.n + 1; writeFails({ n, until: n >= 5 ? Date.now() + 30000 * 2 ** (n - 5) : 0 }); $('#acterr', el).textContent = 'Código no válido o vencido'; return; }
+      writeFails({ n: 0, until: 0 }); try { localStorage.setItem(LSA, JSON.stringify(a)); } catch (x) {}
+      el.remove(); document.body.classList.remove('locked'); toast('App activada' + (a.n ? ' para ' + a.n : '')); res(true);
+    };
+  });
+}
+
 /* ---------- eventos ---------- */
 function bindView() {
   const m = $('#main'); bindVault();
@@ -1525,5 +1565,5 @@ function setupPWA() {
   } catch (e) {}
 }
 
-initStore();
+activationGate().then(ok => { if (ok) initStore(); });
 }
