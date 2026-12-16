@@ -90,8 +90,8 @@ const DEFAULT_SETTINGS = {
   theme: 'mapa', customAcc: '', mode: 'auto', font: 'Overpass', size: 16, calStyle: 'google', weekStart: 0,
   alertDays: [7, 3, 1], showCardDates: true, currency: 'MXN', name: 'Mis Gastos', cats: null, banks: null, notif: false, hideAmounts: false, lockMin: 5
 };
-const S = { settings: { ...DEFAULT_SETTINGS }, accounts: [], txs: [], bills: [], events: [], budgets: [] };
-const KINDS = ['accounts', 'txs', 'bills', 'events', 'budgets'];
+const S = { settings: { ...DEFAULT_SETTINGS }, accounts: [], txs: [], bills: [], events: [], budgets: [], vault: [] };
+const KINDS = ['accounts', 'txs', 'bills', 'events', 'budgets', 'vault'];
 const cats = () => S.settings.cats || CATS;
 const catById = id => cats().find(c => c.id === id) || INCATS.find(c => c.id === id) || { name: 'Sin categoría', color: '#6c757d' };
 const acc = id => S.accounts.find(a => a.id === id);
@@ -187,7 +187,7 @@ async function fetchDocs() {
 }
 // arma los datos a partir de los documentos (descifra si hace falta)
 async function docsToData(docs) {
-  const j = { settings: {}, accounts: [], txs: [], bills: [], events: [], budgets: [] }; const plain = [];
+  const j = { settings: {}, accounts: [], txs: [], bills: [], events: [], budgets: [], vault: [] }; const plain = [];
   for (const ds of docs) {
     const v = ds.data(); if (!v || v.kind === 'pub') continue;
     let item = v.item;
@@ -357,10 +357,11 @@ const IC = {
   presupuestos: '<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.5 6"/>',
   cuentas: '<path d="M3 7h18v12H3zM3 7l3-4h12l3 4M16 13h2"/>',
   ajustes: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3.5 14H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.1-2.7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.6 1.6 0 0 0 9.7 3.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7h.1a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.1.8z"/>',
+  claves: '<circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3M17 6l3 3M15 8l2 2"/>',
   guia: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/>'
 };
 const svg = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
-const NAV = [['inicio', 'Inicio'], ['movimientos', 'Movimientos'], ['tarjetas', 'Tarjetas'], ['calendario', 'Calendario'], ['reportes', 'Reportes'], ['compromisos', 'Compromisos'], ['presupuestos', 'Presupuestos'], ['cuentas', 'Cuentas'], ['guia', 'Guía de tarjetas'], ['ajustes', 'Configuración']];
+const NAV = [['inicio', 'Inicio'], ['movimientos', 'Movimientos'], ['tarjetas', 'Tarjetas'], ['calendario', 'Calendario'], ['reportes', 'Reportes'], ['compromisos', 'Compromisos'], ['presupuestos', 'Presupuestos'], ['cuentas', 'Cuentas'], ['claves', 'Contraseñas'], ['guia', 'Guía de tarjetas'], ['ajustes', 'Configuración']];
 const TABS = ['inicio', 'movimientos', 'tarjetas', 'calendario', 'mas'];
 let view = 'inicio';
 function route() { const h = location.hash.slice(1); view = [...NAV.map(n => n[0]), 'mas'].includes(h) ? h : 'inicio'; render(); window.scrollTo(0, 0); }
@@ -519,7 +520,7 @@ V.presupuestos = () => `<div class="ph"><h2>Presupuestos</h2><button class="btn 
   <div class="card">${S.budgets.length ? budgetBars() : '<div class="empty"><b>Sin presupuestos</b>Por ejemplo: Comida $4,000 al mes.</div>'}</div>`;
 
 V.mas = () => `<div class="ph"><h2>Más</h2></div><div class="card more-list">
-  ${[['reportes', 'Reportes', 'Resumen por periodo, PDF y Excel'], ['compromisos', 'Compromisos', 'Pagos mensuales y gastos con abonos'], ['presupuestos', 'Presupuestos', 'Topes mensuales por categoría'], ['cuentas', 'Cuentas', 'Efectivo, débito y crédito'], ['guia', 'Guía de tarjetas', 'Corte, fecha límite, mínimo, CAT e intereses'], ['ajustes', 'Configuración', 'Temas, letra, calendario, avisos y respaldo']].map(([k, n, d]) => `<a href="#${k}">${svg(k)}<span>${n}<small>${d}</small></span></a>`).join('')}</div>`;
+  ${[['reportes', 'Reportes', 'Resumen por periodo, PDF y Excel'], ['compromisos', 'Compromisos', 'Pagos mensuales y gastos con abonos'], ['claves', 'Contraseñas', 'Accesos de Netflix, GitHub y más, cifrados'], ['presupuestos', 'Presupuestos', 'Topes mensuales por categoría'], ['cuentas', 'Cuentas', 'Efectivo, débito y crédito'], ['guia', 'Guía de tarjetas', 'Corte, fecha límite, mínimo, CAT e intereses'], ['ajustes', 'Configuración', 'Temas, letra, calendario, avisos y respaldo']].map(([k, n, d]) => `<a href="#${k}">${svg(k)}<span>${n}<small>${d}</small></span></a>`).join('')}</div>`;
 
 /* ---------- calendario ---------- */
 let calRef = today(), calSel = today(), calMode = 'mes';
@@ -1146,7 +1147,7 @@ async function lockNow() {
   if (!VA.sec || !VA.key) return;
   closeModal(); await waitFlush();
   clearTimeout(lsT); try { localStorage.setItem(LSV, JSON.stringify(await encJSON(VA.key, S))); } catch (e) {}
-  VA.key = null; clearTimeout(idleT);
+  VA.key = null; VUNLOCK = 0; clearTimeout(idleT);
   const keep = Object.fromEntries(PUBK.map(k => [k, S.settings[k]]));
   applyData({ settings: keep }); render(); showLock();
 }
@@ -1205,6 +1206,7 @@ function secForm(mode) {
         }
         if (mode === 'change') { VA.sec = { ...VA.sec, user: v.user.trim(), wp: await wrapRaw(raw, pv('p1')) }; raw.fill(0); remote('pub__main', { kind: 'pub', item: pubItem() }); saveLocal(); closeModal(); render(); toast('Datos de acceso actualizados'); return; }
         if (mode === 'code') { const code = newRecoveryCode(); VA.sec = { ...VA.sec, wr: await wrapRaw(raw, normCode(code)) }; raw.fill(0); remote('pub__main', { kind: 'pub', item: pubItem() }); saveLocal(); recoveryModal(code); return; }
+        if (mode === 'off' && S.vault.length) { raw.fill(0); throw new Error('Tienes ' + S.vault.length + ' contraseñas guardadas. Bórralas primero para desactivar el cifrado.'); }
         if (mode === 'off') { raw.fill(0); VA.sec = null; VA.key = null; clearTimeout(idleT); writeAll(); try { localStorage.removeItem(LSV); } catch (e) {} closeModal(); render(); toast('Seguridad desactivada'); }
       } catch (x) { err.textContent = x.message; go.disabled = false; go.textContent = mode === 'off' ? 'Desactivar' : mode === 'code' ? 'Generar código' : 'Guardar'; }
     };
@@ -1251,9 +1253,52 @@ function secCard() {
     <li>Si olvidas la contraseña y el código de recuperación, nadie puede recuperar tus datos.</li></ul></details></div>`;
 }
 
+/* ---------- contraseñas (bóveda) ---------- */
+let VUNLOCK = 0, vq = '';
+const VREAUTH = 2 * 60000;
+const vaultOpen = () => VA.key && Date.now() - VUNLOCK < VREAUTH;
+function genPass(n = 16) { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*?-_+='; const r = rnd(n); let s = ''; for (let i = 0; i < n; i++) s += A[r[i] % A.length]; return /\d/.test(s) && /[!@#$%&*?\-_+=]/.test(s) ? s : genPass(n); }
+async function copySecret(txt, what) {
+  try { await navigator.clipboard.writeText(txt); toast(what + ' copiado. Se borra del portapapeles en 30 s');
+    setTimeout(async () => { try { await navigator.clipboard.writeText(''); } catch (e) {} }, 30000);
+  } catch (e) { toast('No se pudo copiar en esta vista'); }
+}
+V.claves = () => {
+  const head = `<div class="ph"><h2>Contraseñas</h2>${VA.sec && vaultOpen() ? '<button class="btn p" data-act="new-pw">+ Contraseña</button>' : ''}</div>
+  <p class="help">Guarda aquí los accesos de tus servicios (Netflix, GitHub, correo…). Se guardan cifrados con tu contraseña de la app y te la volvemos a pedir al entrar a esta sección. No guardes NIP ni números completos de tarjetas.</p>`;
+  if (!VA.sec) return head + `<div class="card empty"><b>Primero activa la seguridad</b>Para guardar contraseñas, la app necesita estar protegida con usuario y contraseña, así todo queda cifrado.<br><button class="btn p" style="margin-top:12px" data-act="sec-on">Activar seguridad</button></div>`;
+  if (!vaultOpen()) return head + `<div class="card" style="max-width:420px"><h3>Confirma que eres tú</h3><form class="f" id="vauth" onsubmit="return false" style="grid-template-columns:minmax(0,1fr)">${pwField('vp', 'Contraseña de la app', 'current-password')}<p class="lockerr" id="verr"></p><button class="btn p" id="vgo" type="submit">Abrir contraseñas</button></form></div>`;
+  const list = S.vault.filter(v => !vq || (v.site + ' ' + v.user + ' ' + (v.notes || '')).toLowerCase().includes(vq.toLowerCase())).sort((a, b) => a.site.localeCompare(b.site, 'es'));
+  return head + `<div class="filters"><input type="search" id="vq" placeholder="Buscar servicio o usuario" value="${esc(vq)}" aria-label="Buscar"></div>
+  <div class="card">${list.length ? list.map(v => `<div class="row vrow"><div class="ic" style="background:${esc(v.color || 'var(--pri)')}">${esc((v.site || '?').slice(0, 2))}</div><div class="mid"><div class="t">${esc(v.site)}</div><div class="d">${esc(v.user || 'Sin usuario')}</div><div class="d num vpw" id="pw-${esc(v.id)}">••••••••••</div></div>
+    <div class="btns"><button class="btn sm" data-act="pw-show" data-id="${esc(v.id)}">Ver</button><button class="btn sm" data-act="pw-copy" data-id="${esc(v.id)}">Copiar</button><button class="btn sm" data-act="pw-edit" data-id="${esc(v.id)}">Editar</button></div></div>`).join('') : `<div class="empty"><b>${S.vault.length ? 'Sin resultados' : 'Aún no tienes contraseñas'}</b>${S.vault.length ? '' : 'Toca “+ Contraseña” para guardar la primera.'}</div>`}</div>
+  <p class="small mute">Por seguridad, esta sección se cierra sola a los 2 minutos y las contraseñas visibles se ocultan a los 15 segundos.</p>`;
+};
+function bindVault() {
+  const f = $('#vauth'); if (f) { bindPw(f); setTimeout(() => $('[name=vp]', f)?.focus(), 50); f.onsubmit = async e => { e.preventDefault(); const fl = readFails(); if (Date.now() < fl.until) { $('#verr').textContent = 'Espera ' + Math.ceil((fl.until - Date.now()) / 1000) + ' s'; return; } try { const raw = await unwrapRaw(VA.sec.wp, $('[name=vp]', f).value); raw.fill(0); writeFails({ n: 0, until: 0 }); VUNLOCK = Date.now(); render(); setTimeout(() => { if (view === 'claves') render(); }, VREAUTH + 500); } catch (x) { const n = fl.n + 1; writeFails({ n, until: n >= 5 ? Date.now() + 30000 * 2 ** (n - 5) : 0 }); $('#verr').textContent = 'Contraseña incorrecta'; } }; }
+  const q = $('#vq'); if (q) q.oninput = () => { vq = q.value; const p = q.selectionStart; render(); const n = $('#vq'); n.focus(); n.setSelectionRange(p, p); };
+}
+function pwForm(v = {}) {
+  if (!vaultOpen()) { location.hash = '#claves'; render(); return; }
+  const body = `<p class="help">Solo tú puedes verla: se guarda cifrada con tu contraseña de la app.</p><form class="f" id="pwf" onsubmit="return false">
+   <label>Servicio<input name="site" value="${esc(v.site || '')}" placeholder="Ej. Netflix, GitHub" maxlength="60" autocomplete="off"></label>
+   <label>Usuario o correo<input name="user" value="${esc(v.user || '')}" maxlength="120" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+   <label class="full">Contraseña<span class="pw"><input name="pass" type="password" value="${esc(v.pass || '')}" autocomplete="new-password" spellcheck="false"><button type="button" class="pwt" aria-label="Mostrar contraseña">${eyeSvg(false)}</button></span><span class="hint"><button type="button" class="btn sm" id="pwgen" style="margin-top:4px">Generar una segura</button></span></label>
+   <label class="full">Sitio web (opcional)<input name="url" value="${esc(v.url || '')}" placeholder="https://…" maxlength="200" autocomplete="off"></label>
+   <label class="full">Notas (opcional)<textarea name="notes" maxlength="500">${esc(v.notes || '')}</textarea></label>
+  </form>`;
+  const foot = (v.id ? '<button class="btn d" id="delb">Eliminar</button><span class="sp"></span>' : '') + '<button class="btn" data-close="1">Cancelar</button><button class="btn p" id="saveb">Guardar</button>';
+  modal(v.id ? 'Editar contraseña' : 'Nueva contraseña', body, foot, dlg => {
+    bindPw(dlg); const f = $('#pwf', dlg);
+    $('#pwgen', dlg).onclick = () => { f.pass.value = genPass(); f.pass.type = 'text'; };
+    $('#saveb', dlg).onclick = () => { if (!need(dlg, ['site'])) return; const d = formData(f); d.pass = f.pass.value; if (!vaultOpen() && !VA.key) return; put('vault', { ...v, ...d, id: v.id || uid(), updated: Date.now() }); closeModal(); toast('Guardada'); };
+    if (v.id) $('#delb', dlg).onclick = () => ask('Eliminar ' + v.site, 'Se borrará esta contraseña de la app.', 'Eliminar', () => { del('vault', v.id); toast('Eliminada'); });
+  });
+}
+
 /* ---------- eventos ---------- */
 function bindView() {
-  const m = $('#main');
+  const m = $('#main'); bindVault();
   const fq = $('#fq', m); if (fq) { fq.oninput = () => { txFilter.q = fq.value; const pos = fq.selectionStart; render(); const n = $('#fq'); n.focus(); n.setSelectionRange(pos, pos); }; }
   for (const [id, k] of [['ft', 'type'], ['fa', 'acc'], ['fm', 'month']]) { const s = $('#' + id, m); if (s) s.onchange = () => { txFilter[k] = s.value; render(); }; }
   const rf = $('#rfrom', m), rt = $('#rto', m); if (rf) { rf.onchange = () => { rep.from = rf.value; render(); }; rt.onchange = () => { rep.to = rt.value; render(); }; }
@@ -1302,6 +1347,10 @@ document.addEventListener('click', e => {
     case 'sec-code': return secForm('code');
     case 'sec-off': return secForm('off');
     case 'lock': return lockNow();
+    case 'new-pw': return pwForm();
+    case 'pw-edit': return pwForm(S.vault.find(x => x.id === id));
+    case 'pw-copy': { if (!vaultOpen()) return render(); const v = S.vault.find(x => x.id === id); return copySecret(v.pass || '', 'Contraseña'); }
+    case 'pw-show': { if (!vaultOpen()) return render(); const v = S.vault.find(x => x.id === id), el2 = $('#pw-' + CSS.escape(id)); if (!el2) return; el2.textContent = v.pass || '(vacía)'; setTimeout(() => { if (el2.isConnected) el2.textContent = '••••••••••'; }, 15000); return; }
     case 'notif': if ('Notification' in window) Notification.requestPermission().then(p => { S.settings.notif = p === 'granted'; saveSettings(); }); return;
   }
 });
