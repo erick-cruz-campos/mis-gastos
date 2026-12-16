@@ -1359,8 +1359,8 @@ function pwForm(v = {}) {
 }
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
-const APP_VERSION = '1.6.0';
-const NOVEDADES = ['Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const APP_VERSION = '1.6.1';
+const NOVEDADES = ['Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
@@ -1457,6 +1457,7 @@ async function verifyActivation(code) {
     if (!ok) return null;
     const info = JSON.parse(td.decode(b64u(p)));
     if (info.exp && Date.now() > info.exp) return null;
+    if (info.app && info.app !== 'mis-gastos') return null;
     return { code, ...info };
   } catch (e) { return null; }
 }
