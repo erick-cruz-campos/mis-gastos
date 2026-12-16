@@ -1141,7 +1141,8 @@ async function loadUnlocked() {
   if (!j) { const e = JSON.parse(localStorage.getItem(LSV) || 'null'); if (e) j = await decJSON(VA.key, e); }
   if (j) applyData(j);
   document.body.classList.remove('locked'); const el = $('#lock'); if (el) el.remove();
-  applyTheme(); render(); bump(); flush();
+  view = 'inicio'; VUNLOCK = 0; if (location.hash && location.hash !== '#inicio') history.replaceState(null, '', '#inicio');
+  applyTheme(); render(); bump(); flush(); window.scrollTo(0, 0);
 }
 async function lockNow() {
   if (!VA.sec || !VA.key) return;
