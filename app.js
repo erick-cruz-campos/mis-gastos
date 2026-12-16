@@ -88,7 +88,7 @@ const CURRENCIES = { MXN: 'es-MX', USD: 'en-US', EUR: 'es-ES' };
 
 const DEFAULT_SETTINGS = {
   theme: 'mapa', customAcc: '', mode: 'auto', font: 'Overpass', size: 16, calStyle: 'google', weekStart: 0,
-  alertDays: [7, 3, 1], showCardDates: true, currency: 'MXN', name: 'Mis Gastos', cats: null, banks: null, notif: false, hideAmounts: false, lockMin: 5
+  alertDays: [7, 3, 1], showCardDates: true, currency: 'MXN', name: 'Mis Gastos', cats: null, banks: null, notif: false, hideAmounts: false, lockMin: 5, bell: true
 };
 const S = { settings: { ...DEFAULT_SETTINGS }, accounts: [], txs: [], bills: [], events: [], budgets: [], vault: [] };
 const KINDS = ['accounts', 'txs', 'bills', 'events', 'budgets', 'vault'];
@@ -139,6 +139,7 @@ function saveLocal() {
 function loadPub() { try { const p = JSON.parse(localStorage.getItem(LSP) || 'null'); if (p) { for (const k of PUBK) if (p[k] !== undefined) S.settings[k] = p[k]; VA.sec = p.sec || null; } } catch (e) {} }
 function loadLocal() { try { const j = JSON.parse(localStorage.getItem(LS) || 'null'); if (j && !VA.sec) applyData(j); return !!j || !!localStorage.getItem(LSV); } catch (e) { return false; } }
 function applyData(j) {
+  j = migrate(j && typeof j === 'object' ? j : {});
   S.settings = { ...DEFAULT_SETTINGS, ...(j.settings || {}) };
   for (const k of KINDS) S[k] = Array.isArray(j[k]) ? j[k] : [];
 }
@@ -373,7 +374,7 @@ function renderNav() {
 
 /* ---------- vistas ---------- */
 const V = {};
-function render() { const eye = $('#eye'); if (eye) { eye.innerHTML = eyeSvg(!!S.settings.hideAmounts); eye.setAttribute('aria-label', S.settings.hideAmounts ? 'Mostrar importes' : 'Ocultar importes'); } const lb = $('#lockb'); if (lb) lb.hidden = !VA.sec; if (isLocked()) { $('#main').innerHTML = ''; return; } renderNav(); const m = $('#main'); m.innerHTML = (V[view] || V.inicio)(); bindView(); }
+function render() { renderBell(); const eye = $('#eye'); if (eye) { eye.innerHTML = eyeSvg(!!S.settings.hideAmounts); eye.setAttribute('aria-label', S.settings.hideAmounts ? 'Mostrar importes' : 'Ocultar importes'); } const lb = $('#lockb'); if (lb) lb.hidden = !VA.sec; if (isLocked()) { $('#main').innerHTML = ''; return; } renderNav(); const m = $('#main'); m.innerHTML = (V[view] || V.inicio)(); bindView(); }
 
 function txRow(t) {
   const c = catById(t.cat), a = acc(t.from), b = acc(t.to);
@@ -646,7 +647,8 @@ V.ajustes = () => {
   <div class="card sect"><h3>Avisos de pago</h3>
    <div class="setrow"><div><b>Avisarme con anticipación</b><span class="small mute">Los avisos aparecen en Inicio y en el calendario de tu celular si los exportas.</span></div><div class="seg">${[1, 3, 5, 7, 10, 15].map(v => `<button class="${(st.alertDays || []).includes(v) ? 'on' : ''}" data-act="alertday" data-v="${v}">${v} d</button>`).join('')}</div></div>
    <div class="setrow"><div><b>Recordatorios en el calendario del celular</b><span class="small mute">Descarga un archivo .ics con todas tus fechas de pago y alarmas; ábrelo en Google Calendar o en Calendario de iPhone y te llegarán notificaciones.</span></div><button class="btn" data-act="ics">Exportar recordatorios</button></div>
-   ${!inFrame && 'Notification' in window ? `<div class="setrow"><div><b>Notificaciones al abrir la app</b><span class="small mute">Muestra una notificación con los pagos del día.</span></div><button class="btn" data-act="notif">${Notification.permission === 'granted' ? 'Activadas' : 'Activar'}</button></div>` : ''}
+   <div class="setrow"><div><b>Campana de avisos</b><span class="small mute">Muestra arriba una campana con el número de pagos y tareas próximas.</span></div><div class="seg">${[[true, 'Activa'], [false, 'Oculta']].map(([v, n]) => `<button class="${(st.bell !== false) === v ? 'on' : ''}" data-act="set" data-k="bell" data-v="${v}">${n}</button>`).join('')}</div></div>
+   <div class="setrow"><div><b>Notificaciones en el celular</b><span class="small mute">${inFrame ? 'Disponibles en la versión instalada en tu celular (erick-cruz-campos.github.io/mis-gastos).' : 'Te avisa de pagos y tareas próximas cuando abres la app y mientras está abierta o en segundo plano. En iPhone necesitas tenerla instalada en tu pantalla de inicio (iOS 16.4 o más nuevo). Con la seguridad activada no muestra montos.'}</span></div>${inFrame || !('Notification' in window) ? '' : `<div class="btns"><button class="btn ${st.notif ? '' : 'p'}" data-act="notif">${st.notif ? 'Desactivar' : 'Activar'}</button>${st.notif ? '<button class="btn" data-act="notif-test">Probar</button>' : ''}</div>`}</div>
   </div>
   <div class="card sect"><h3>Catálogos</h3>
    <div class="setrow"><div><b>Moneda</b></div><div class="seg">${Object.keys(CURRENCIES).map(v => `<button class="${st.currency === v ? 'on' : ''}" data-act="set" data-k="currency" data-v="${v}">${v}</button>`).join('')}</div></div>
@@ -657,6 +659,10 @@ V.ajustes = () => {
    <p><b>Android (Chrome):</b> abre la app, toca el menú ⋮ y elige “Instalar aplicación” o “Agregar a pantalla principal”.</p>
    <p><b>iPhone (Safari):</b> abre la app, toca Compartir y elige “Agregar a inicio”.</p>
    <p class="mute">Esta versión funciona sin internet y guarda tus datos en este dispositivo. Haz respaldos seguido.</p></div></div>`}
+  <div class="card sect"><h3>Versión y actualizaciones</h3>
+   <div class="setrow"><div><b>Versión ${APP_VERSION}</b><span class="small mute">${inFrame ? 'Dentro de Claude la app se actualiza sola y tus datos se quedan en tu cuenta.' : 'Cuando haya una versión nueva te aparece un aviso con el botón Actualizar. Antes de instalarla se guarda un respaldo de tus datos en el teléfono.'}</span></div>${inFrame ? '' : '<button class="btn" data-act="check-upd">Buscar actualización</button>'}</div>
+   ${!inFrame && localStorage.getItem('cg-respaldo-previo') ? '<div class="setrow"><div><b>Respaldo previo a la última actualización</b><span class="small mute">Si algo no se ve bien después de actualizar, puedes regresar tus datos a como estaban.</span></div><button class="btn" data-act="prev-restore">Recuperar</button></div>' : ''}
+   <details class="small mute"><summary style="cursor:pointer;font-weight:700;color:var(--ink);min-height:32px">Novedades de esta versión</summary><ul style="margin:6px 0 0;padding-left:20px">${NOVEDADES.map(n => '<li>' + esc(n) + '</li>').join('')}</ul></details></div>
   <div class="card sect"><h3>Tus datos</h3>
    <p class="small mute" style="margin-top:0">${db ? 'Se guardan en tu cuenta de Claude, solo tú los ves' : 'Se guardan en este dispositivo'}${VA.sec ? ', cifrados con tu contraseña. Los respaldos también se descargan cifrados.' : '.'}</p>
    <div class="btns"><button class="btn" data-act="backup">Descargar respaldo</button><label class="btn">Restaurar respaldo<input type="file" id="restore" accept=".json,application/json" hidden></label><button class="btn" data-act="demo">Cargar datos de ejemplo</button><button class="btn d" data-act="wipe">Borrar todo</button></div></div>`;
@@ -1142,7 +1148,7 @@ async function loadUnlocked() {
   if (j) applyData(j);
   document.body.classList.remove('locked'); const el = $('#lock'); if (el) el.remove();
   view = 'inicio'; VUNLOCK = 0; if (location.hash && location.hash !== '#inicio') history.replaceState(null, '', '#inicio');
-  applyTheme(); render(); bump(); flush(); window.scrollTo(0, 0);
+  applyTheme(); render(); bump(); flush(); window.scrollTo(0, 0); notifyDue();
 }
 async function lockNow() {
   if (!VA.sec || !VA.key) return;
@@ -1352,6 +1358,92 @@ function pwForm(v = {}) {
   });
 }
 
+/* ---------- campana, notificaciones y actualizaciones ---------- */
+const APP_VERSION = '1.5.0';
+const NOVEDADES = ['Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+let swReg = null, updReady = false;
+function bellHTML() {
+  const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
+  return al.length ? al.map(alertRow).join('') : '<div class="empty"><b>Sin avisos</b>No hay pagos ni tareas próximas.</div>';
+}
+function renderBell() {
+  const b = $('#bell'); if (!b) return;
+  const show = S.settings.bell !== false && !isLocked();
+  b.hidden = !show; if (!show) return;
+  const n = alerts().filter(a => a.sev !== 'info').length;
+  b.querySelector('.badge').textContent = n > 9 ? '9+' : n || '';
+  b.querySelector('.badge').hidden = !n;
+  b.setAttribute('aria-label', n ? n + ' avisos' : 'Avisos');
+}
+function openBell() {
+  modal('Avisos', `<div class="bellist">${bellHTML()}</div>${updReady ? '<div class="banner w" style="margin-top:12px"><div style="flex:1"><b>Hay una nueva versión</b><span class="small">Toca Actualizar para instalarla.</span></div><button class="btn sm p" data-act="update-now">Actualizar</button></div>' : ''}`, '<a class="btn" href="#ajustes" data-close="1">Configurar avisos</a><button class="btn p" data-close="1">Cerrar</button>', dlg => {
+    $$('.bellist a', dlg).forEach(a => a.addEventListener('click', closeModal));
+  });
+}
+// Notificación en el teléfono. Con seguridad activada no muestra montos ni nombres (se ve en pantalla bloqueada).
+async function notifyDue(force) {
+  if (inFrame || !S.settings.notif || !('Notification' in window) || Notification.permission !== 'granted' || isLocked()) return;
+  const k = 'cg-notif-' + ymd(today());
+  if (!force && localStorage.getItem(k)) return;
+  const due = alerts().filter(a => a.sev === 'bad' || a.sev === 'warn');
+  if (!due.length) return;
+  const body = VA.sec || S.settings.hideAmounts ? (due.length === 1 ? 'Tienes 1 pago o tarea próxima. Abre la app para verla.' : 'Tienes ' + due.length + ' pagos o tareas próximas. Abre la app para verlas.') : due.slice(0, 4).map(a => a.title + ' • ' + whenTxt(a.date)).join('\n');
+  try {
+    const opts = { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'mis-gastos-avisos' };
+    if (swReg && swReg.showNotification) await swReg.showNotification('Mis Gastos: avisos', opts); else new Notification('Mis Gastos: avisos', opts);
+    localStorage.setItem(k, '1');
+  } catch (e) {}
+}
+function showUpdate() {
+  updReady = true; renderBell();
+  let el = $('#updbar'); if (!el) { el = document.createElement('div'); el.id = 'updbar'; document.body.appendChild(el); }
+  el.innerHTML = `<div><b>Nueva versión disponible</b><span>Tus datos se respaldan antes de actualizar y no se borran.</span></div><div class="btns"><button class="btn sm" data-act="upd-later">Después</button><button class="btn sm p" data-act="update-now">Actualizar</button></div>`;
+}
+async function applyUpdate() {
+  // 1) respaldo de seguridad dentro del teléfono antes de cambiar de versión
+  await preUpdateBackup();
+  const w2 = swReg && swReg.waiting; if (!w2) { location.reload(); return; }
+  let done = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!done) { done = true; location.reload(); } });
+  w2.postMessage('actualizar');
+}
+async function preUpdateBackup() {
+  try {
+    await waitFlush();
+    const snap = VA.sec ? (VA.key ? { enc: await encJSON(VA.key, S) } : { enc: JSON.parse(localStorage.getItem(LSV) || 'null') }) : { plain: S };
+    localStorage.setItem('cg-respaldo-previo', JSON.stringify({ at: Date.now(), from: APP_VERSION, ...snap }));
+  } catch (e) {}
+}
+/* Migraciones de datos: cada versión que cambie la forma de los datos agrega un paso.
+   Solo agregan campos con valores por omisión; nunca borran ni cambian lo que ya capturaste. */
+const DATA_VERSION = 2;
+const MIGRATIONS = {
+  2: j => { for (const k of KINDS) if (!Array.isArray(j[k])) j[k] = []; j.settings = j.settings || {}; if (j.settings.bell === undefined) j.settings.bell = true; return j; }
+};
+function migrate(j) {
+  let v = Number(j && j.settings && j.settings.dataVersion) || 1;
+  if (v >= DATA_VERSION) return j;
+  for (let n = v + 1; n <= DATA_VERSION; n++) if (MIGRATIONS[n]) j = MIGRATIONS[n](j);
+  j.settings.dataVersion = DATA_VERSION; return j;
+}
+async function restorePrev() {
+  const r = JSON.parse(localStorage.getItem('cg-respaldo-previo') || 'null'); if (!r) { toast('No hay respaldo previo'); return; }
+  ask('Recuperar datos previos', 'Se restaurarán tus datos como estaban el ' + new Date(r.at).toLocaleString('es-MX') + ' (antes de actualizar). Lo que hayas capturado después se reemplaza.', 'Recuperar', async () => {
+    try { const j = r.plain || (VA.key ? await decJSON(VA.key, r.enc) : null); if (!j) throw 0; replaceData(j); } catch (e) { toast('No se pudo leer el respaldo previo'); }
+  });
+}
+function setupUpdates() {
+  if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    swReg = reg;
+    if (reg.waiting && navigator.serviceWorker.controller) showUpdate();
+    reg.addEventListener('updatefound', () => { const nw = reg.installing; nw && nw.addEventListener('statechange', () => { if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdate(); }); });
+    const check = () => reg.update().catch(() => {});
+    setInterval(check, 60 * 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    notifyDue();
+  }).catch(() => {});
+}
+
 /* ---------- eventos ---------- */
 function bindView() {
   const m = $('#main'); bindVault();
@@ -1403,13 +1495,19 @@ document.addEventListener('click', e => {
     case 'sec-code': return secForm('code');
     case 'sec-off': return secForm('off');
     case 'lock': return lockNow();
+    case 'bell': return openBell();
+    case 'update-now': return applyUpdate();
+    case 'upd-later': { const u = $('#updbar'); if (u) u.remove(); return toast('Puedes actualizar desde la campana o Configuración'); }
+    case 'check-upd': if (swReg) { swReg.update().then(() => { if (!swReg.waiting) toast('Ya tienes la versión más reciente'); }).catch(() => toast('Sin conexión')); } else toast(inFrame ? 'Aquí la app se actualiza sola' : 'Sin conexión'); return;
+    case 'prev-restore': return restorePrev();
+    case 'notif-test': return notifyDue(true).then(() => toast('Si no ves la notificación, revisa los permisos del navegador'));
     case 'new-pw': return pwForm();
     case 'pw-edit': { const v = S.vault.find(x => x.id === id); return verifyThen('Editar ' + v.site, () => pwForm(v)); }
     case 'totp-on': return totpSetup();
     case 'totp-off': return verifyThen('Quitar código de autenticador', () => { S.settings.totp = ''; saveSettings(); toast('Código de autenticador desactivado'); });
     case 'pw-copy': { if (!vaultOpen()) return render(); const v = S.vault.find(x => x.id === id); return verifyThen('Copiar contraseña de ' + v.site, () => copySecret(v.pass || '', 'Contraseña')); }
     case 'pw-show': { if (!vaultOpen()) return render(); const v = S.vault.find(x => x.id === id); return verifyThen('Ver contraseña de ' + v.site, () => { const el2 = $('#pw-' + CSS.escape(id)); if (!el2) return; el2.textContent = v.pass || '(vacía)'; setTimeout(() => { if (el2.isConnected) el2.textContent = '••••••••••'; }, 15000); }); }
-    case 'notif': if ('Notification' in window) Notification.requestPermission().then(p => { S.settings.notif = p === 'granted'; saveSettings(); }); return;
+    case 'notif': if (S.settings.notif) { S.settings.notif = false; saveSettings(); return toast('Notificaciones desactivadas'); } if ('Notification' in window) Notification.requestPermission().then(p => { S.settings.notif = p === 'granted'; saveSettings(); toast(p === 'granted' ? 'Notificaciones activadas' : 'El celular no dio permiso. Actívalo en los ajustes del navegador'); if (p === 'granted') notifyDue(true); }); return;
   }
 });
 $('#qadd').onclick = () => txForm();
@@ -1422,11 +1520,8 @@ function setupPWA() {
   try {
     const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; document.head.appendChild(l);
     const ap = document.createElement('link'); ap.rel = 'apple-touch-icon'; ap.href = 'icons/icon-180.png'; document.head.appendChild(ap);
-    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-    if (S.settings.notif && 'Notification' in window && Notification.permission === 'granted') {
-      const k = 'cg-notif-' + ymd(today());
-      if (!localStorage.getItem(k)) { const due = alerts().filter(a => a.sev === 'bad' || a.sev === 'warn'); if (due.length) new Notification('Pagos próximos', { body: due.slice(0, 3).map(a => a.title + ' • ' + whenTxt(a.date)).join('\n'), icon: 'icons/icon-192.png' }); localStorage.setItem(k, '1'); }
-    }
+    setupUpdates();
+    setInterval(() => notifyDue(), 30 * 60000);
   } catch (e) {}
 }
 
