@@ -247,12 +247,16 @@ function applyTheme() {
 
 /* ---------- cálculos de cuentas y tarjetas ---------- */
 const isCredit = a => a && a.type === 'credito';
+// Compra a plazos fijos (con intereses): se paga fixedPay cada mes durante msi meses
+const isFijo = t => t.plan === 'fijo' && Number(t.msi) > 1 && Number(t.fixedPay) > 0;
+const txCharge = t => isFijo(t) ? Math.round(Number(t.fixedPay) * Number(t.msi) * 100) / 100 : Number(t.amount) || 0;
+const planTxt = t => Number(t.msi) > 1 ? (isFijo(t) ? t.msi + ' plazos de ' + money(t.fixedPay) + ' (+' + money(txCharge(t) - Number(t.amount)) + ' de intereses)' : t.msi + ' MSI') : '';
 function balance(a) {
   // efectivo/débito: saldo. crédito: deuda total (positiva = debes)
   let b = Number(a.initial) || 0;
   for (const t of S.txs) {
     const amt = Number(t.amount) || 0;
-    if (isCredit(a)) { if (t.from === a.id) b += amt; if (t.to === a.id) b -= amt; }
+    if (isCredit(a)) { if (t.from === a.id) b += txCharge(t); if (t.to === a.id) b -= amt; }
     else { if (t.to === a.id) b += amt; if (t.from === a.id) b -= amt; }
   }
   return b;
@@ -277,7 +281,7 @@ function msiSchedule(card, t) {
   // primera mensualidad: primer corte en o después de la compra
   const pd = parse(t.date); let c = dayIn(pd.getFullYear(), pd.getMonth(), Number(card.cutDay) || 1);
   if (c < pd) c = corteAfter(card, c);
-  const n = Number(t.msi), q = (Number(t.amount) || 0) / n;
+  const n = Number(t.msi), q = isFijo(t) ? Number(t.fixedPay) : (Number(t.amount) || 0) / n;
   return Array.from({ length: n }, (_, k) => ({ date: corteAfter(card, c, k), amount: q }));
 }
 function cardInfo(card, ref = today()) {
@@ -387,7 +391,7 @@ function txRow(t) {
   else if (t.type === 'pago') { title = t.desc || 'Pago a ' + (b ? b.name : 'tarjeta'); sub = (a ? a.name : '') + ' → ' + (b ? b.name : ''); cls = ''; sign = 0; col = 'var(--pri)'; lbl = 'Pg'; }
   else if (t.type === 'transfer') { title = t.desc || 'Transferencia'; sub = (a ? a.name : '') + ' → ' + (b ? b.name : ''); cls = ''; sign = 0; col = '#6c757d'; lbl = '⇄'; }
   else if (t.type === 'abono') { const bl = S.bills.find(x => x.id === t.billId); title = t.desc || 'Abono • ' + (bl ? bl.name : ''); sub = a ? a.name : ''; }
-  else sub = (MSHORT[methodOf(t)] ? MSHORT[methodOf(t)] + ' • ' : '') + (a ? a.name : '') + (t.msi > 1 ? ' • ' + t.msi + ' MSI' : '');
+  else sub = (MSHORT[methodOf(t)] ? MSHORT[methodOf(t)] + ' • ' : '') + (a ? a.name : '') + (t.msi > 1 ? ' • ' + planTxt(t) : '');
   return `<div class="row click" data-tx="${esc(t.id)}"><div class="ic" style="background:${esc(col)}">${esc(lbl)}</div><div class="mid"><div class="t">${esc(title)}</div><div class="d">${esc(fdateS(t.date))} • ${esc(sub)}</div></div><div class="amt num ${cls}">${sign ? money(sign * amt, true) : money(amt)}</div></div>`;
 }
 function alertRow(a) {
@@ -493,7 +497,7 @@ V.tarjetas = () => {
       ${ci.line ? `<div style="margin-top:12px"><div style="display:flex;justify-content:space-between;font-size:13px" class="mute"><span>Uso de la línea ${money(ci.line)}</span><b>${u.toFixed(0)}%</b></div><div class="bar" style="margin-top:4px"><i class="${u > 70 ? 'bad' : u > 30 ? 'warn' : 'ok'}" style="width:${u.toFixed(1)}%"></i></div></div>` : ''}
       <div class="small mute" style="margin-top:10px;display:grid;gap:4px">
         <span>Saldo al corte ${money(ci.exig)} • compras después del corte ${money(ci.periodCharges)} • pagos desde el corte ${money(ci.payAfter)}</span>
-        ${ci.msiPend > 0 ? `<span>Meses sin intereses pendientes ${money(ci.msiPend)} (mensualidad de este corte ${money(ci.msiMonth)})</span>` : ''}
+        ${ci.msiPend > 0 ? `<span>Compras a meses pendientes ${money(ci.msiPend)} (mensualidad de este corte ${money(ci.msiMonth)})</span>` : ''}
         <span>Corte el día ${esc(c.cutDay)} • pago límite el día ${esc(dueDayOf(c))} de cada mes</span>
         ${c.rate || c.cat ? '' : '<!--'}<span>Tasa anual ${esc(c.rate || '—')}% • CAT ${esc(c.cat || '—')}% sin IVA${c.annualFee ? ' • Anualidad ' + money(c.annualFee) : ''}${c.lateFee ? ' • Pago tardío ' + money(c.lateFee) + ' + IVA' : ''}</span>${c.rate || c.cat ? '' : '-->'}
         ${ci.exig > ci.minimo && c.rate ? `<span>Si solo pagas el mínimo, pagarías aprox. <b class="neg">${money(ci.interestIfMin)}</b> de intereses con IVA el próximo mes.</span>` : ''}
@@ -724,8 +728,15 @@ function txForm(t = {}, preset = {}) {
    <label data-show="transfer">Hacia<select name="tto">${opts(liquid, t.to)}</select></label>
    <label data-show="pago" class="full">Tarjeta de crédito que pagas<select name="card">${opts(credits, t.type === 'pago' ? t.to : '')}</select></label>
    <label data-show="abono" class="full">Compromiso al que abonas<select name="billId">${opts(S.bills.map(b => [b.id, b.name]), t.billId, S.bills.length ? '' : 'No hay compromisos: créalos en Compromisos')}</select></label>
-   <label data-show="gasto ingreso" id="catw">Categoría<select name="cat">${opts((t.type === 'ingreso' ? INCATS : cats()).map(c => [c.id, c.name]), t.cat)}</select><span class="hint">Para tus reportes y presupuestos</span></label>
-   <label data-show="gasto" id="msiw">Meses sin intereses<select name="msi">${opts([[0, 'No, de contado'], ...[3, 6, 9, 12, 18, 24].map(n => [n, n + ' meses'])], t.msi || 0)}</select><span class="hint">Cada mes se cobra una parte en tu corte</span></label>
+   <label data-show="gasto ingreso" id="catw" class="full">Categoría<select name="cat">${opts((t.type === 'ingreso' ? INCATS : cats()).map(c => [c.id, c.name]), t.cat)}</select><span class="hint">Para tus reportes y presupuestos</span></label>
+   <fieldset data-show="gasto" id="msiw"><legend>Forma de compra</legend>
+    <input type="hidden" name="plan" value="${esc(Number(t.msi) > 1 ? (t.plan === 'fijo' ? 'fijo' : 'msi') : 'contado')}">
+    <div class="seg fill" id="tplan">${[['contado', 'Contado'], ['msi', 'Meses sin intereses'], ['fijo', 'Plazos fijos']].map(([v, n]) => `<button type="button" data-p="${v}">${n}</button>`).join('')}</div>
+    <p class="small mute" id="planhelp" style="margin:0 0 4px"></p>
+    <label id="mesw">Número de meses<select name="msi">${opts([3, 6, 9, 12, 18, 24, 36, 48].map(n => [n, n + ' meses']), Number(t.msi) > 1 ? t.msi : 12)}</select></label>
+    <div class="row2" id="fijow"><label>Pago por mes<input name="fixedPay" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(t.fixedPay || '')}" placeholder="0.00"></label><label>Total a pagar<input name="fixedTotal" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(isFijo(t) ? txCharge(t) : '')}" placeholder="0.00"></label></div>
+    <div id="plansum"></div>
+   </fieldset>
    <label class="full">Descripción<input name="desc" value="${esc(t.desc || '')}" placeholder="Ej. Súper de la semana" maxlength="80"></label>
    <div class="full small mute" id="paytip"></div>
   </form>`;
@@ -733,6 +744,22 @@ function txForm(t = {}, preset = {}) {
   modal(t.id ? 'Editar movimiento' : 'Nuevo movimiento', body, foot, dlg => {
     const f = $('#txf', dlg);
     let acctSel = t.type === 'ingreso' ? t.to : t.from;
+    const PLAN_HELP = { contado: 'Se cobra completo en tu siguiente corte.', msi: 'Pagas el mismo precio dividido en meses; cada corte se cobra una parte.', fijo: 'Compra a plazos con intereses: escribe cuánto pagas por mes (o el total) y la app calcula cuánto pagas de más.' };
+    const syncPlan = () => {
+      const pl = f.plan.value; $$('#tplan button', f).forEach(b => b.classList.toggle('on', b.dataset.p === pl));
+      $('#planhelp', f).textContent = PLAN_HELP[pl];
+      $('#mesw', f).style.display = pl === 'contado' ? 'none' : ''; $('#fijow', f).style.display = pl === 'fijo' ? '' : 'none';
+      const amt = Number(f.amount.value) || 0, n = Number(f.msi.value) || 1, pay = Number(f.fixedPay.value) || 0, sum = $('#plansum', f);
+      const line = (k, v, c = '') => `<div><span>${k}</span><strong class="${c}">${v}</strong></div>`;
+      if (pl === 'msi' && amt > 0) sum.innerHTML = `<div class="psum i">${line(n + ' mensualidades de', money(amt / n))}${line('Total', money(amt) + ' (sin intereses)')}</div>`;
+      else if (pl === 'fijo' && amt > 0 && pay > 0) { const tot = pay * n, dif = tot - amt; sum.innerHTML = `<div class="psum ${dif > 0 ? 'w' : 'i'}">${line('Precio de contado', money(amt))}${line('Total a plazos (' + n + ' × ' + money(pay) + ')', money(tot))}${line('Pagas de más', money(dif) + (amt ? ' (' + (dif / amt * 100).toFixed(1) + '%)' : ''), dif > 0 ? 'neg' : '')}</div>`; }
+      else sum.innerHTML = '';
+    };
+    $$('#tplan button', f).forEach(b => b.onclick = () => { f.plan.value = b.dataset.p; syncPlan(); });
+    f.fixedPay.addEventListener('input', () => { const p = Number(f.fixedPay.value); f.fixedTotal.value = p > 0 ? (p * (Number(f.msi.value) || 1)).toFixed(2) : ''; syncPlan(); });
+    f.fixedTotal.addEventListener('input', () => { const tt = Number(f.fixedTotal.value); f.fixedPay.value = tt > 0 ? (tt / (Number(f.msi.value) || 1)).toFixed(2) : ''; syncPlan(); });
+    f.msi.addEventListener('change', () => { const p = Number(f.fixedPay.value); if (p > 0) f.fixedTotal.value = (p * (Number(f.msi.value) || 1)).toFixed(2); });
+    f.amount.addEventListener('input', syncPlan);
     const sync = () => {
       const ty = f.type.value;
       $('#txhelp', dlg).textContent = TX_HELP[ty];
@@ -756,8 +783,9 @@ function txForm(t = {}, preset = {}) {
         nb.innerHTML = `<div class="banner w" style="margin:0"><div style="flex:1"><b>No tienes ${method === 'efectivo' ? 'efectivo' : method === 'credito' ? 'tarjetas de crédito' : 'cuentas de débito'} registradas</b><span class="small">Dala de alta una vez y después solo la eliges.</span></div><button type="button" class="btn sm" data-act="${method === 'credito' ? 'new-card' : 'new-acc'}" data-accty="${accType}">Agregar</button></div>`;
       } else { $('#acwrap', f).style.display = ms.length ? '' : 'none'; nb.style.display = 'none'; }
       const a = acc(sel.value), h = $('#achint', f);
-      h.textContent = !a ? '' : isCredit(a) ? 'Deuda actual ' + money(balance(a)) + ' • disponible ' + money((Number(a.limit) || 0) - balance(a)) : 'Saldo actual ' + money(balance(a));
-      $('#msiw', f).style.display = ty === 'gasto' && method === 'credito' ? '' : 'none'; $('#catw', f).classList.toggle('full', !(ty === 'gasto' && method === 'credito'));
+      h.textContent = !a ? '' : isCredit(a) ? 'Deuda actual ' + money(balance(a)) + (Number(a.limit) ? ' • disponible ' + money(Number(a.limit) - balance(a)) : '') : 'Saldo actual ' + money(balance(a));
+      $('#msiw', f).style.display = ty === 'gasto' && method === 'credito' ? '' : 'none';
+      syncPlan();
       const cv = f.cat.value; f.cat.innerHTML = opts((ty === 'ingreso' ? INCATS : cats()).map(c => [c.id, c.name]), cv);
       const tip = $('#paytip', f); tip.innerHTML = '';
       if (ty === 'pago' && f.card.value) { const c = acc(f.card.value); if (c) { const ci = cardInfo(c); tip.innerHTML = `Para no generar intereses: <b>${money(ci.pngi)}</b> • Mínimo: <b>${money(ci.minRest)}</b> • Límite: ${fdate(ci.showDue)} <div class="btns" style="margin-top:6px"><button type="button" class="btn sm" data-fill="${ci.pngi.toFixed(2)}">Usar pago sin intereses</button><button type="button" class="btn sm" data-fill="${ci.minRest.toFixed(2)}">Usar mínimo</button></div>`; } }
@@ -779,7 +807,10 @@ function txForm(t = {}, preset = {}) {
       if (v.type === 'pago') { if (!v.card) { toast('No tienes tarjetas de crédito registradas'); return; } n.to = v.card; }
       if (v.type === 'gasto' || v.type === 'ingreso') n.cat = v.cat;
       if (v.type === 'abono') { if (!v.billId) { toast('Primero crea un compromiso'); return; } n.billId = v.billId; n.cat = (S.bills.find(b => b.id === v.billId) || {}).cat || 'otros'; }
-      if (v.type === 'gasto' && method === 'credito' && Number(v.msi) > 1) n.msi = Number(v.msi);
+      if (v.type === 'gasto' && method === 'credito' && v.plan !== 'contado' && Number(v.msi) > 1) {
+        n.msi = Number(v.msi);
+        if (v.plan === 'fijo') { const pay = Number(v.fixedPay); if (!(pay > 0)) { toast('Escribe cuánto pagas por mes'); f.fixedPay.focus(); return; } n.plan = 'fijo'; n.fixedPay = Math.round(pay * 100) / 100; }
+      }
       if (t.demo) n.demo = true;
       closeModal(); put('txs', n); toast(t.id ? 'Movimiento actualizado' : 'Movimiento guardado');
     };
@@ -1033,7 +1064,7 @@ async function exportXLSX() {
   const r = repData(), X = window.XLSX, wb = X.utils.book_new();
   const sheet = (rows, widths) => { const ws = X.utils.aoa_to_sheet(rows); ws['!cols'] = widths.map(w => ({ wch: w })); return ws; };
   X.utils.book_append_sheet(wb, sheet([['Reporte', r.label], ['Ingresos', r.inc], ['Gastos', r.out], ['Balance', r.inc - r.out], ['Pagos a tarjetas', r.pay], [], ['Categoría', 'Gasto', '%'], ...r.byCat.map(([id, v]) => [catById(id).name, v, r.out ? +(v / r.out * 100).toFixed(1) : 0])], [26, 16, 8]), 'Resumen');
-  X.utils.book_append_sheet(wb, sheet([['Fecha', 'Tipo', 'Descripción', 'Categoría', 'Forma de pago', 'Desde', 'Hacia', 'MSI', 'Monto'], ...r.txs.map(t => [t.date, typeName(t.type), t.desc || '', t.cat ? catById(t.cat).name : '', t.type === 'transfer' ? '' : METHODS[methodOf(t)] || '', acc(t.from)?.name || '', acc(t.to)?.name || '', t.msi || '', Number(t.amount)])], [12, 16, 32, 18, 18, 18, 18, 6, 14]), 'Movimientos');
+  X.utils.book_append_sheet(wb, sheet([['Fecha', 'Tipo', 'Descripción', 'Categoría', 'Forma de pago', 'Desde', 'Hacia', 'Plan de pago', 'Monto'], ...r.txs.map(t => [t.date, typeName(t.type), t.desc || '', t.cat ? catById(t.cat).name : '', t.type === 'transfer' ? '' : METHODS[methodOf(t)] || '', acc(t.from)?.name || '', acc(t.to)?.name || '', planTxt(t) || 'Contado', Number(t.amount)])], [12, 16, 32, 18, 18, 18, 18, 6, 14]), 'Movimientos');
   X.utils.book_append_sheet(wb, sheet([['Tarjeta', 'Banco', 'Tipo', 'Red', 'Línea', 'Deuda', 'Disponible', 'Día de corte', 'Próximo corte', 'Fecha límite', 'Saldo al corte', 'Pago sin intereses', 'Pago mínimo', 'Tasa anual %', 'CAT %', 'MSI pendientes'], ...S.accounts.filter(isCredit).map(c => { const ci = cardInfo(c); return [c.name, c.bank || '', c.cardType || '', c.network || '', ci.line, ci.debt, ci.avail, c.cutDay, ymd(ci.nc), ymd(ci.showDue), ci.exig, ci.pngi, ci.minRest, c.rate || '', c.cat || '', ci.msiPend]; })], [18, 12, 12, 12, 12, 12, 12, 10, 12, 12, 12, 14, 12, 10, 8, 12]), 'Tarjetas');
   X.utils.book_append_sheet(wb, sheet([['Cuenta', 'Tipo', 'Saldo'], ...S.accounts.filter(a => !isCredit(a)).map(a => [a.name, a.type === 'efectivo' ? 'Efectivo' : 'Débito', balance(a)])], [24, 12, 14]), 'Cuentas');
   X.utils.book_append_sheet(wb, sheet([['Compromiso', 'Tipo', 'Monto', 'Día / fecha límite', 'Abonado', 'Resta'], ...S.bills.map(b => [b.name, b.kind === 'deuda' ? 'A abonos' : 'Mensual', Number(b.amount), b.kind === 'deuda' ? b.due || '' : 'Día ' + b.day, b.kind === 'deuda' ? billAbonos(b) : billPaidIn(b, today().getFullYear(), today().getMonth()), b.kind === 'deuda' ? Math.max(0, b.amount - billAbonos(b)) : ''])], [24, 12, 12, 16, 12, 12]), 'Compromisos');
@@ -1389,8 +1420,8 @@ function pwForm(v = {}) {
 }
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
-const APP_VERSION = '1.7.1';
-const NOVEDADES = ['Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const APP_VERSION = '1.8.0';
+const NOVEDADES = ['Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
