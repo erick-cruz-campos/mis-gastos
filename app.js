@@ -264,8 +264,12 @@ function lastCorte(card, ref = today()) {
   return d;
 }
 const corteAfter = (card, d, n = 1) => dayIn(d.getFullYear(), d.getMonth() + n, Number(card.cutDay) || 1);
+// Día límite de pago: el que captura el usuario (dueDay); si la tarjeta es anterior, corte + días para pagar
+const dueDayOf = card => Number(card.dueDay) || addDays(dayIn(2027, 0, Number(card.cutDay) || 1), Number(card.payDays) || 20).getDate();
 function dueFor(card, corte) {
-  let d = addDays(corte, Number(card.payDays) || 20);
+  let d;
+  if (Number(card.dueDay)) { d = dayIn(corte.getFullYear(), corte.getMonth(), Number(card.dueDay)); if (d <= corte) d = dayIn(corte.getFullYear(), corte.getMonth() + 1, Number(card.dueDay)); }
+  else d = addDays(corte, Number(card.payDays) || 20);
   while (d.getDay() === 0 || d.getDay() === 6) d = addDays(d, 1); // si cae en inhábil, se recorre al siguiente día hábil
   return d;
 }
@@ -472,7 +476,7 @@ function ccVisual(c) {
 V.tarjetas = () => {
   const cs = S.accounts.filter(isCredit);
   return `<div class="ph"><h2>Tarjetas de crédito</h2><div class="btns"><a class="btn" href="#guia">Cómo funcionan</a><button class="btn p" data-act="new-card">+ Tarjeta</button></div></div>
-  <p class="help">Da de alta cada tarjeta de crédito con su línea, día de corte y tasa. Cuando registres un gasto con “Tarjeta de crédito” se suma a su deuda; cuando le pagues usa “Registrar pago”. Aquí ves cuánto pagar para no generar intereses, el mínimo y la fecha límite.</p>
+  <p class="help">Da de alta cada tarjeta de crédito con su día de corte y su día límite de pago; la app te avisa antes de cada fecha. Cuando registres un gasto con “Tarjeta de crédito” se suma a su deuda; cuando le pagues usa “Registrar pago”. Aquí ves cuánto pagar para no generar intereses, el mínimo y la fecha límite.</p>
   ${cs.length ? cs.map(c => {
     const ci = cardInfo(c), u = Math.min(100, ci.use * 100), dd = diffDays(ci.showDue, today());
     const st = ci.late ? '<span class="chip bad">Pago vencido</span>' : ci.exig <= 0 ? '<span class="chip ok">Sin saldo al corte</span>' : ci.paidFull ? '<span class="chip ok">Pagado para no generar intereses</span>' : ci.payAfter >= ci.minimo ? `<span class="chip warn" style="white-space:normal">Mínimo cubierto • faltan ${dd} días para liquidar sin intereses</span>` : `<span class="chip ${dd <= 3 ? 'bad' : 'acc'}">Faltan ${dd} días para pagar</span>`;
@@ -480,20 +484,21 @@ V.tarjetas = () => {
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">${st}<div class="btns"><button class="btn sm p" data-act="pay-card" data-id="${esc(c.id)}">Registrar pago</button><button class="btn sm" data-act="edit-acc" data-id="${esc(c.id)}">Editar</button></div></div>
       <div class="kv">
         <div><span>Deuda total</span><b>${money(ci.debt)}</b></div>
-        <div><span>Crédito disponible</span><b class="${ci.avail < 0 ? 'neg' : ''}">${money(ci.avail)}</b></div>
+        ${ci.line ? `<div><span>Crédito disponible</span><b class="${ci.avail < 0 ? 'neg' : ''}">${money(ci.avail)}</b></div>` : ''}
         <div><span>Pago para no generar intereses</span><b>${money(ci.pngi)}</b></div>
         <div><span>Pago mínimo${ci.payAfter > 0 && ci.minRest < ci.minimo ? ' (restante)' : ''}</span><b>${money(ci.minRest)}</b></div>
         <div><span>Fecha de corte</span><b>${fdateS(ci.nc)}</b><span>último: ${fdateS(ci.lc)}</span></div>
         <div><span>Fecha límite de pago</span><b>${fdateS(ci.showDue)}</b><span>${esc(whenTxt(ci.showDue))}</span></div>
       </div>
-      <div style="margin-top:12px"><div style="display:flex;justify-content:space-between;font-size:13px" class="mute"><span>Uso de la línea ${money(ci.line)}</span><b>${u.toFixed(0)}%</b></div><div class="bar" style="margin-top:4px"><i class="${u > 70 ? 'bad' : u > 30 ? 'warn' : 'ok'}" style="width:${u.toFixed(1)}%"></i></div></div>
+      ${ci.line ? `<div style="margin-top:12px"><div style="display:flex;justify-content:space-between;font-size:13px" class="mute"><span>Uso de la línea ${money(ci.line)}</span><b>${u.toFixed(0)}%</b></div><div class="bar" style="margin-top:4px"><i class="${u > 70 ? 'bad' : u > 30 ? 'warn' : 'ok'}" style="width:${u.toFixed(1)}%"></i></div></div>` : ''}
       <div class="small mute" style="margin-top:10px;display:grid;gap:4px">
         <span>Saldo al corte ${money(ci.exig)} • compras después del corte ${money(ci.periodCharges)} • pagos desde el corte ${money(ci.payAfter)}</span>
         ${ci.msiPend > 0 ? `<span>Meses sin intereses pendientes ${money(ci.msiPend)} (mensualidad de este corte ${money(ci.msiMonth)})</span>` : ''}
-        <span>Tasa anual ${esc(c.rate || '—')}% • CAT ${esc(c.cat || '—')}% sin IVA${c.annualFee ? ' • Anualidad ' + money(c.annualFee) : ''}${c.lateFee ? ' • Pago tardío ' + money(c.lateFee) + ' + IVA' : ''}</span>
+        <span>Corte el día ${esc(c.cutDay)} • pago límite el día ${esc(dueDayOf(c))} de cada mes</span>
+        ${c.rate || c.cat ? '' : '<!--'}<span>Tasa anual ${esc(c.rate || '—')}% • CAT ${esc(c.cat || '—')}% sin IVA${c.annualFee ? ' • Anualidad ' + money(c.annualFee) : ''}${c.lateFee ? ' • Pago tardío ' + money(c.lateFee) + ' + IVA' : ''}</span>${c.rate || c.cat ? '' : '-->'}
         ${ci.exig > ci.minimo && c.rate ? `<span>Si solo pagas el mínimo, pagarías aprox. <b class="neg">${money(ci.interestIfMin)}</b> de intereses con IVA el próximo mes.</span>` : ''}
       </div></div></div></div>`;
-  }).join('') : `<div class="card empty"><b>No tienes tarjetas registradas</b>Agrega una tarjeta con su línea de crédito, día de corte y tasa de interés para que la app calcule tus pagos.<br><button class="btn p" style="margin-top:12px" data-act="new-card">Agregar tarjeta de crédito</button></div>`}`;
+  }).join('') : `<div class="card empty"><b>No tienes tarjetas registradas</b>Agrega una tarjeta con su día de corte y su día límite de pago para que la app te avise.<br><button class="btn p" style="margin-top:12px" data-act="new-card">Agregar tarjeta de crédito</button></div>`}`;
 };
 
 V.cuentas = () => `<div class="ph"><h2>Cuentas</h2><button class="btn p" data-act="new-acc">+ Cuenta</button></div>
@@ -614,7 +619,7 @@ V.reportes = () => {
 /* ---------- guía ---------- */
 V.guia = () => `<div class="ph"><h2>Cómo funcionan las tarjetas de crédito</h2></div>
 <div class="grid info">
-<div class="card"><h3>Fechas</h3><ul><li><b>Fecha de corte:</b> el día del mes en que el banco cierra tu periodo y genera el estado de cuenta. Lo que compres después entra al siguiente periodo.</li><li><b>Fecha límite de pago:</b> en México normalmente son <b>20 días naturales</b> después del corte. Si cae en día inhábil, se recorre al siguiente día hábil. La app lo calcula así (puedes cambiar los días por tarjeta).</li><li>El estado de cuenta muestra el pago mínimo y el pago para no generar intereses desde el día siguiente al corte.</li></ul></div>
+<div class="card"><h3>Fechas</h3><ul><li><b>Fecha de corte:</b> el día del mes en que el banco cierra tu periodo y genera el estado de cuenta. Lo que compres después entra al siguiente periodo.</li><li><b>Fecha límite de pago:</b> en México normalmente son <b>20 días naturales</b> después del corte. Si cae en día inhábil, se recorre al siguiente día hábil. Tú capturas ese día en cada tarjeta y la app te avisa antes.</li><li>El estado de cuenta muestra el pago mínimo y el pago para no generar intereses desde el día siguiente al corte.</li></ul></div>
 <div class="card"><h3>Cuánto pagar</h3><ul><li><b>Pago para no generar intereses:</b> el saldo al corte menos los saldos a meses sin intereses (de esos solo entra la mensualidad del mes). Si pagas esto, no pagas intereses.</li><li><b>Pago mínimo (regla de Banxico):</b> el mayor entre 1.5% del saldo al corte y 1.25% de la línea de crédito, más intereses e IVA. Si es mayor que tu saldo, pagas el saldo. La app lo estima con esos porcentajes, que puedes ajustar.</li><li>Pagar solo el mínimo hace que lo demás genere <b>intereses ordinarios</b> más <b>16% de IVA</b>.</li></ul></div>
 <div class="card"><h3>Costos</h3><ul><li><b>Tasa de interés anual:</b> se cobra sobre el saldo que dejas sin pagar, por día.</li><li><b>CAT (Costo Anual Total):</b> incluye intereses y comisiones; sirve para comparar tarjetas. Se informa sin IVA.</li><li><b>Comisión por pago tardío:</b> si no cubres el mínimo a tiempo. Suele estar entre $300 y $650 más IVA, según el banco, y afecta tu historial en Buró de Crédito.</li><li><b>Intereses moratorios y cobranza:</b> pueden aplicar sobre lo vencido; revisa tu contrato y la carátula de tu tarjeta.</li><li><b>Anualidad:</b> cobro anual por tener la tarjeta; algunas la quitan si usas la tarjeta cierto monto.</li></ul></div>
 <div class="card"><h3>Tipos de tarjeta</h3><ul><li><b>Clásica:</b> de entrada, líneas bajas, tasas más altas.</li><li><b>Oro y Platino:</b> líneas más altas, piden más ingreso; más beneficios y anualidad.</li><li><b>Black / Infinite:</b> premium, beneficios de viaje, anualidades altas.</li><li><b>Garantizada:</b> respaldada por un depósito; sirve para construir historial.</li><li><b>Departamental:</b> de tiendas; suelen tener tasas muy altas.</li><li><b>Digital:</b> se maneja desde una app (por ejemplo bancos digitales).</li></ul></div>
@@ -786,19 +791,21 @@ function accForm(a = {}, credit) {
   const isC = credit ?? isCredit(a);
   a = isC ? { type: 'credito', payDays: 20, minPctBal: 1.5, minPctLine: 1.25, color: '#13242e', network: 'Visa', cardType: 'Clásica', ...a } : { type: 'efectivo', color: '#0f9d8a', ...a };
   const colors = ['#13242e', '#0b2545', '#004481', '#c8102e', '#e30613', '#6d3fc0', '#11795a', '#b7791f', '#1d1f24', '#d6127e', '#0f9d8a', '#e4572e'];
-  const body = (isC ? '<p class="help">Escribe el banco y elige tu tarjeta de la lista; el tipo y la red se llenan solos. El día de corte, la línea y la tasa vienen en tu estado de cuenta o en la app de tu banco.</p>' : '<p class="help">Tu efectivo (cartera) o una cuenta con tarjeta de débito. Pon el saldo que tienes hoy; los movimientos que registres lo irán actualizando.</p>') + (isC ? `<form class="f" id="af" onsubmit="return false">
+  const body = (isC ? '<p class="help">Escribe el banco y elige tu tarjeta de la lista; el tipo y la red se llenan solos. Solo necesitas el día de corte y el día límite de pago; vienen en tu estado de cuenta o en la app de tu banco.</p>' : '<p class="help">Tu efectivo (cartera) o una cuenta con tarjeta de débito. Pon el saldo que tienes hoy; los movimientos que registres lo irán actualizando.</p>') + (isC ? `<form class="f" id="af" onsubmit="return false">
     <label>Banco<input name="bank" list="dl-banks" autocomplete="off" value="${esc(a.bank || '')}" placeholder="Escribe: BBVA, Banamex, Nu…" maxlength="30"></label>
     <label>Tarjeta<input name="product" list="dl-prods" autocomplete="off" value="${esc(a.product || '')}" placeholder="Ej. Azul, Oro, LikeU" maxlength="40"><span class="hint" id="prodhint"></span></label>
     <label class="full">Nombre para identificarla<input name="name" value="${esc(a.name || '')}" placeholder="Se llena solo: BBVA Azul" maxlength="40"></label>
     <datalist id="dl-banks">${banks().map(b => `<option value="${esc(b.name)}">`).join('')}</datalist><datalist id="dl-prods"></datalist>
+    <fieldset><legend>Fechas de cada mes</legend>
+     <label>Día de corte<select name="cutDay">${opts(Array.from({ length: 31 }, (_, i) => [i + 1, 'Día ' + (i + 1)]), a.cutDay || 1)}</select><span class="hint">El día que cierra tu periodo</span></label>
+     <label>Día límite de pago<select name="dueDay">${opts(Array.from({ length: 31 }, (_, i) => [i + 1, 'Día ' + (i + 1)]), a.cutDay ? dueDayOf(a) : 21)}</select><span class="hint">Si cae en fin de semana, se recorre al lunes</span></label>
+    </fieldset>
+    <details class="full more"><summary>Más datos (opcional)</summary><p class="help">Solo si quieres que la app calcule tu crédito disponible, el pago mínimo y los intereses. Puedes dejarlo vacío.</p><div class="f">
     <label>Red<select name="network">${opts(NETWORKS.map(n => [n, n]), a.network)}</select></label>
     <label>Tipo de tarjeta<select name="cardType">${opts(CARD_TYPES.map(n => [n, n]), a.cardType)}</select></label>
     <label>Últimos 4 dígitos<input name="last4" inputmode="numeric" maxlength="4" pattern="[0-9]*" value="${esc(a.last4 || '')}"></label>
     <label>Línea de crédito<input name="limit" type="number" inputmode="decimal" step="0.01" value="${esc(a.limit || '')}" placeholder="0.00"><span class="hint">Tu límite autorizado</span></label>
-    <fieldset><legend>Fechas</legend>
-     <label>Día de corte<select name="cutDay">${opts(Array.from({ length: 31 }, (_, i) => [i + 1, 'Día ' + (i + 1)]), a.cutDay || 1)}</select><span class="hint">El día que cierra tu periodo</span></label>
-     <label>Días para pagar<input name="payDays" type="number" min="1" max="40" value="${esc(a.payDays)}"><span class="hint">En México suelen ser 20 días naturales</span></label>
-    </fieldset>
+    <label>Deuda actual al registrarla<input name="initial" type="number" step="0.01" value="${esc(a.initial || '')}" placeholder="0.00"><span class="hint">Lo que debes hoy según tu banco</span></label>
     <fieldset><legend>Pago mínimo (regla Banxico)</legend>
      <label>% del saldo al corte<input name="minPctBal" type="number" step="0.01" value="${esc(a.minPctBal)}"></label>
      <label>% de la línea de crédito<input name="minPctLine" type="number" step="0.01" value="${esc(a.minPctLine)}"></label>
@@ -809,7 +816,7 @@ function accForm(a = {}, credit) {
      <label>Comisión por pago tardío<input name="lateFee" type="number" step="0.01" value="${esc(a.lateFee || '')}" placeholder="Ej. 450"></label>
      <label>Anualidad<input name="annualFee" type="number" step="0.01" value="${esc(a.annualFee || '')}" placeholder="0.00"></label>
     </fieldset>
-    <label class="full">Deuda actual al registrarla<input name="initial" type="number" step="0.01" value="${esc(a.initial || '')}" placeholder="0.00"><span class="hint">Lo que debes hoy según tu app del banco. Los movimientos nuevos se suman o restan a esto.</span></label>
+    </div></details>
     <div class="full"><span class="small mute" style="font-weight:700">Color</span><div class="sw" style="margin-top:6px">${colors.map(c => `<button type="button" class="${a.color === c ? 'on' : ''}" data-col="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</div><input type="hidden" name="color" value="${esc(a.color)}"></div>
   </form>` : `<form class="f" id="af" onsubmit="return false">
     <label>Tipo<select name="type">${opts([['efectivo', 'Efectivo'], ['debito', 'Tarjeta de débito / cuenta']], a.type)}</select></label>
@@ -841,10 +848,10 @@ function accForm(a = {}, credit) {
     }
     $('#saveb', dlg).onclick = () => {
       if (isC && !f.name.value.trim() && (f.bank.value.trim() || f.product.value.trim())) f.name.value = [f.bank.value.trim(), f.product.value.trim()].filter(Boolean).join(' ');
-      if (!need(dlg, isC ? ['name', 'limit'] : ['name'])) return;
+      if (!need(dlg, ['name'])) return;
       const v = formData(f), n = { ...a, ...v };
       if (v.bank) learnBank(v.bank, isC ? v.product : '', v.cardType, v.network);
-      for (const k of ['limit', 'cutDay', 'payDays', 'minPctBal', 'minPctLine', 'rate', 'cat', 'lateFee', 'annualFee', 'initial']) if (k in v) n[k] = v[k] === '' ? '' : Number(v[k]);
+      for (const k of ['limit', 'cutDay', 'dueDay', 'payDays', 'minPctBal', 'minPctLine', 'rate', 'cat', 'lateFee', 'annualFee', 'initial']) if (k in v) n[k] = v[k] === '' ? '' : Number(v[k]);
       n.id = a.id || uid(); if (isC) n.type = 'credito';
       closeModal(); put('accounts', n); toast('Guardado');
     };
@@ -1359,8 +1366,8 @@ function pwForm(v = {}) {
 }
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
-const APP_VERSION = '1.6.1';
-const NOVEDADES = ['Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const APP_VERSION = '1.7.0';
+const NOVEDADES = ['Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
