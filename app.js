@@ -202,7 +202,7 @@ async function initStore() {
   loadPub();
   const hadLocal = loadLocal();
   applyTheme(); route();
-  if (VA.sec) showLock();
+  if (VA.sec) { showLock(); sessResume(); }
   if (!inFrame) { setupPWA(); return; }
   try {
     const [d, u, dw] = await Promise.all([claude.use('db'), claude.use('user'), claude.use('downloads')]);
@@ -1155,21 +1155,44 @@ async function loadUnlocked() {
   if (j) applyData(j);
   document.body.classList.remove('locked'); const el = $('#lock'); if (el) el.remove();
   view = 'inicio'; VUNLOCK = 0; if (location.hash && location.hash !== '#inicio') history.replaceState(null, '', '#inicio');
-  applyTheme(); render(); bump(); flush(); window.scrollTo(0, 0); notifyDue();
+  applyTheme(); render(); bump(); sessSave(true); flush(); window.scrollTo(0, 0); notifyDue();
 }
 async function lockNow() {
   if (!VA.sec || !VA.key) return;
   closeModal(); await waitFlush();
   clearTimeout(lsT); try { localStorage.setItem(LSV, JSON.stringify(await encJSON(VA.key, S))); } catch (e) {}
-  VA.key = null; VUNLOCK = 0; clearTimeout(idleT);
+  VA.key = null; VUNLOCK = 0; clearTimeout(idleT); sessClear();
   const keep = Object.fromEntries(PUBK.map(k => [k, S.settings[k]]));
   applyData({ settings: keep }); render(); showLock();
 }
+/* Sesión del dispositivo: guarda la llave de datos (no exportable, no se puede leer como texto) en IndexedDB
+   para no pedir la contraseña al recargar o actualizar. Respeta el bloqueo automático y se borra al bloquear. */
+function sessIDB(mode, fn) {
+  return new Promise(res => {
+    try {
+      const r = indexedDB.open('cg-sesion', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('s');
+      r.onerror = () => res(null);
+      r.onsuccess = () => { const d = r.result; try { const tx = d.transaction('s', mode), q = fn(tx.objectStore('s')); tx.oncomplete = () => { d.close(); res(q && q.result); }; tx.onerror = tx.onabort = () => { d.close(); res(null); }; } catch (e) { d.close(); res(null); } };
+    } catch (e) { res(null); }
+  });
+}
+let sessAt = 0;
+function sessSave(force) { if (!VA.sec || !VA.key) return; const now = Date.now(); if (!force && now - sessAt < 15000) return; sessAt = now; return sessIDB('readwrite', st => st.put({ key: VA.key, at: now, user: VA.sec.user }, 'k')); }
+function sessClear() { sessAt = 0; return sessIDB('readwrite', st => st.delete('k')); }
+async function sessResume() {
+  if (!VA.sec || VA.key) return false;
+  const r = await sessIDB('readonly', st => st.get('k'));
+  if (!r || !r.key || !VA.sec || VA.key || String(r.user).toLowerCase() !== String(VA.sec.user).toLowerCase()) return false;
+  const m = Number(S.settings.lockMin ?? 5);
+  if (m > 0 && Date.now() - r.at > m * 60000) { sessClear(); return false; }
+  try { VA.key = r.key; await loadUnlocked(); return true; } catch (e) { VA.key = null; sessClear(); showLock(); return false; }
+}
 let idleT, hiddenAt = 0;
-function bump() { clearTimeout(idleT); if (!VA.sec || !VA.key) return; const m = Number(S.settings.lockMin ?? 5); if (m > 0) idleT = setTimeout(lockNow, m * 60000); }
+function bump() { clearTimeout(idleT); if (!VA.sec || !VA.key) return; sessSave(); const m = Number(S.settings.lockMin ?? 5); if (m > 0) idleT = setTimeout(lockNow, m * 60000); }
 ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(ev => document.addEventListener(ev, bump, { passive: true }));
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { hiddenAt = Date.now(); if (S.settings.hideAmounts || VA.sec) document.body.classList.add('priv'); }
+  if (document.hidden) { hiddenAt = Date.now(); sessSave(true); if (S.settings.hideAmounts || VA.sec) document.body.classList.add('priv'); }
   else { document.body.classList.remove('priv'); const m = Number(S.settings.lockMin ?? 5); if (VA.sec && VA.key && m > 0 && Date.now() - hiddenAt > m * 60000) lockNow(); }
 });
 function recoveryModal(code) {
@@ -1218,10 +1241,10 @@ function secForm(mode) {
           writeAll(); try { localStorage.removeItem(LS); } catch (e) {}
           render(); bump(); recoveryModal(code); return;
         }
-        if (mode === 'change') { VA.sec = { ...VA.sec, user: v.user.trim(), wp: await wrapRaw(raw, pv('p1')) }; raw.fill(0); remote('pub__main', { kind: 'pub', item: pubItem() }); saveLocal(); closeModal(); render(); toast('Datos de acceso actualizados'); return; }
+        if (mode === 'change') { VA.sec = { ...VA.sec, user: v.user.trim(), wp: await wrapRaw(raw, pv('p1')) }; raw.fill(0); remote('pub__main', { kind: 'pub', item: pubItem() }); saveLocal(); sessSave(true); closeModal(); render(); toast('Datos de acceso actualizados'); return; }
         if (mode === 'code') { const code = newRecoveryCode(); VA.sec = { ...VA.sec, wr: await wrapRaw(raw, normCode(code)) }; raw.fill(0); remote('pub__main', { kind: 'pub', item: pubItem() }); saveLocal(); recoveryModal(code); return; }
         if (mode === 'off' && S.vault.length) { raw.fill(0); throw new Error('Tienes ' + S.vault.length + ' contraseñas guardadas. Bórralas primero para desactivar el cifrado.'); }
-        if (mode === 'off') { raw.fill(0); VA.sec = null; VA.key = null; clearTimeout(idleT); writeAll(); try { localStorage.removeItem(LSV); } catch (e) {} closeModal(); render(); toast('Seguridad desactivada'); }
+        if (mode === 'off') { raw.fill(0); VA.sec = null; VA.key = null; clearTimeout(idleT); sessClear(); writeAll(); try { localStorage.removeItem(LSV); } catch (e) {} closeModal(); render(); toast('Seguridad desactivada'); }
       } catch (x) { err.textContent = x.message; go.disabled = false; go.textContent = mode === 'off' ? 'Desactivar' : mode === 'code' ? 'Generar código' : 'Guardar'; }
     };
   });
@@ -1254,7 +1277,7 @@ function secCard() {
   const st = S.settings, on = !!VA.sec;
   return `<div class="card sect"><h3>Seguridad ${on ? '<span class="chip ok">Activada</span>' : '<span class="chip warn">Sin contraseña</span>'}</h3>
    <div class="setrow"><div><b>Usuario y contraseña</b><span class="small mute">${on ? 'La app pide el usuario «' + esc(VA.sec.user) + '» y contraseña al abrir. Tus datos se guardan cifrados.' : 'Pide usuario y contraseña al abrir la app y cifra todos tus datos.'}</span></div>${on ? '<div class="btns"><button class="btn" data-act="sec-change">Cambiar</button><button class="btn" data-act="lock">Bloquear ahora</button></div>' : `<button class="btn p" data-act="sec-on" ${cryptoOK ? '' : 'disabled'}>Activar</button>`}</div>
-   ${on ? `<div class="setrow"><div><b>Bloqueo automático</b><span class="small mute">Se bloquea si no la usas o si sales de la app por este tiempo.</span></div><div class="seg">${[[1, '1 min'], [5, '5 min'], [15, '15 min'], [30, '30 min'], [0, 'Nunca']].map(([v, n]) => `<button class="${Number(st.lockMin ?? 5) === v ? 'on' : ''}" data-act="set" data-k="lockMin" data-v="${v}">${n}</button>`).join('')}</div></div>
+   ${on ? `<div class="setrow"><div><b>Bloqueo automático</b><span class="small mute">Se bloquea si no la usas o si sales de la app por este tiempo. Mientras no pase ese tiempo, recargar o actualizar no cierra tu sesión.</span></div><div class="seg">${[[1, '1 min'], [5, '5 min'], [15, '15 min'], [30, '30 min'], [60, '1 hora'], [0, 'Nunca']].map(([v, n]) => `<button class="${Number(st.lockMin ?? 5) === v ? 'on' : ''}" data-act="set" data-k="lockMin" data-v="${v}">${n}</button>`).join('')}</div></div>
    <div class="setrow"><div><b>Código de autenticador (2 pasos)</b><span class="small mute">${st.totp ? 'Activado. Ver o copiar contraseñas acepta el código de 6 dígitos de tu app.' : 'Usa Google Authenticator u otra app para confirmar con un código de 6 dígitos al ver tus contraseñas.'}</span></div>${st.totp ? '<button class="btn" data-act="totp-off">Quitar</button>' : '<button class="btn p" data-act="totp-on">Activar</button>'}</div>
    <div class="setrow"><div><b>Código de recuperación</b><span class="small mute">Sirve para entrar si olvidas tu contraseña.</span></div><button class="btn" data-act="sec-code">Generar uno nuevo</button></div>` : ''}
    <div class="setrow"><div><b>Ocultar importes</b><span class="small mute">Muestra ***** en lugar de saldos y montos. También con el botón del ojo arriba.</span></div><div class="seg">${[[false, 'Mostrar'], [true, 'Ocultar']].map(([v, n]) => `<button class="${!!st.hideAmounts === v ? 'on' : ''}" data-act="set" data-k="hideAmounts" data-v="${v}">${n}</button>`).join('')}</div></div>
@@ -1366,8 +1389,8 @@ function pwForm(v = {}) {
 }
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
-const APP_VERSION = '1.7.0';
-const NOVEDADES = ['Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const APP_VERSION = '1.7.1';
+const NOVEDADES = ['Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
@@ -1408,7 +1431,7 @@ function showUpdate() {
 }
 async function applyUpdate() {
   // 1) respaldo de seguridad dentro del teléfono antes de cambiar de versión
-  await preUpdateBackup();
+  await preUpdateBackup(); await sessSave(true);
   const w2 = swReg && swReg.waiting; if (!w2) { location.reload(); return; }
   let done = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!done) { done = true; location.reload(); } });
   w2.postMessage('actualizar');
