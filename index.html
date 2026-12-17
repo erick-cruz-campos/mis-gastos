@@ -114,6 +114,7 @@ nav svg{width:24px;height:24px}
 .bar>i{display:block;height:100%;border-radius:99px;background:var(--acc)}
 .bar>i.warn{background:var(--warn)}.bar>i.bad{background:var(--bad)}.bar>i.ok{background:var(--ok)}
 .btn{white-space:nowrap;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:0 16px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;color:var(--ink)}
+.btn:not(.p):not(.on){background:color-mix(in srgb,var(--acc) 9%,var(--panel));border-color:color-mix(in srgb,var(--acc) 35%,var(--line))}.btn.d:not(.p){background:color-mix(in srgb,var(--bad) 8%,var(--panel));border-color:color-mix(in srgb,var(--bad) 35%,var(--line))}
 .btn.p{background:var(--acc);border-color:var(--acc);color:#fff}
 .btn.d{color:var(--bad)}
 .btn.sm{min-height:36px;padding:0 12px;font-size:14px}
