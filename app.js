@@ -859,7 +859,9 @@ function txForm(t = {}, preset = {}) {
     f.fixedPay.addEventListener('input', () => { const p = Number(f.fixedPay.value); f.fixedTotal.value = p > 0 ? (p * (Number(f.msi.value) || 1)).toFixed(2) : ''; syncPlan(); });
     f.fixedTotal.addEventListener('input', () => { const tt = Number(f.fixedTotal.value); f.fixedPay.value = tt > 0 ? (tt / (Number(f.msi.value) || 1)).toFixed(2) : ''; syncPlan(); });
     f.msi.addEventListener('change', () => { const p = Number(f.fixedPay.value); if (p > 0) f.fixedTotal.value = (p * (Number(f.msi.value) || 1)).toFixed(2); });
-    f.amount.addEventListener('input', syncPlan);
+    // resalta el botón de monto sugerido (pago sin intereses, mínimo, pagar todo) que coincide con el monto escrito
+    const markFill = () => { const v = Number(f.amount.value); $$('#paytip [data-fill]', f).forEach(b => { const on = v > 0 && Math.abs(Number(b.dataset.fill) - v) < 0.005; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.textContent = b.textContent.replace(/^✓ /, ''); if (on) b.textContent = '✓ ' + b.textContent; }); };
+    f.amount.addEventListener('input', () => { syncPlan(); markFill(); });
     const sync = () => {
       const ty = f.type.value;
       $('#txhelp', dlg).textContent = TX_HELP[ty];
@@ -890,7 +892,8 @@ function txForm(t = {}, preset = {}) {
       const tip = $('#paytip', f); tip.innerHTML = '';
       if (ty === 'pago' && f.card.value) { const c = acc(f.card.value); if (c) { const ci = cardInfo(c); tip.innerHTML = `Para no generar intereses: <b>${money(ci.pngi)}</b> • Mínimo: <b>${money(ci.minRest)}</b> • Límite: ${fdate(ci.showDue)} <div class="btns" style="margin-top:6px"><button type="button" class="btn sm" data-fill="${ci.pngi.toFixed(2)}">Usar pago sin intereses</button><button type="button" class="btn sm" data-fill="${ci.minRest.toFixed(2)}">Usar mínimo</button></div>`; } }
       if (ty === 'abono' && f.billId.value) { const b = S.bills.find(x => x.id === f.billId.value); if (b) { const rest = b.kind === 'deuda' ? b.amount - billAbonos(b) : b.amount - billPaidIn(b, today().getFullYear(), today().getMonth()); tip.innerHTML = `Pendiente: <b>${money(Math.max(0, rest))}</b> <button type="button" class="btn sm" data-fill="${Math.max(0, rest).toFixed(2)}">Pagar todo</button>`; } }
-      $$('[data-fill]', tip).forEach(b => b.onclick = () => { f.amount.value = b.dataset.fill; });
+      $$('[data-fill]', tip).forEach(b => b.onclick = () => { f.amount.value = b.dataset.fill; markFill(); syncPlan(); });
+      markFill();
     };
     $$('#ttype button', dlg).forEach(b => b.onclick = () => { $$('#ttype button', dlg).forEach(x => x.classList.toggle('on', x === b)); f.type.value = b.dataset.v; sync(); });
     f.addEventListener('change', sync); sync();
@@ -1675,8 +1678,8 @@ function pwForm(v = {}) {
 }
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
-const APP_VERSION = '1.9.1';
-const NOVEDADES = ['En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const APP_VERSION = '1.9.2';
+const NOVEDADES = ['Lo que seleccionas se ve resaltado con tu color', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
