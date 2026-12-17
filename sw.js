@@ -1,7 +1,7 @@
 /* Service worker de Mis Gastos.
    Las actualizaciones NO se aplican solas: la versión nueva se descarga en segundo plano
    y espera hasta que el usuario toca "Actualizar". Los datos (localStorage) nunca se tocan aquí. */
-const VERSION = '1.9.4';
+const VERSION = '1.10.0';
 const C = 'mis-gastos-' + VERSION;
 const FILES = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'vendor/xlsx.full.min.js', 'vendor/qrcode.js', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); });
@@ -15,5 +15,6 @@ self.addEventListener('fetch', e => {
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => { const c = cs.find(x => 'focus' in x); if (c) return c.focus(); return self.clients.openWindow('./#inicio'); }));
+  const u = (e.notification.data && e.notification.data.url) || './#inicio';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => { const c = cs.find(x => 'focus' in x); if (c) return c.focus().then(x => x && x.navigate ? x.navigate(u) : x).catch(() => {}); return self.clients.openWindow(u); }));
 });

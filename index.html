@@ -269,6 +269,17 @@ td.r,th.r{text-align:right}
 .seg:has(>button:nth-child(5)){grid-template-columns:repeat(3,1fr)}
 .seg:has(>button:nth-child(4))>button{padding:6px 8px;white-space:normal;line-height:1.15;text-align:center}
 }
+
+.tabbar{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px;scroll-margin-top:70px}
+.tabbar button{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid color-mix(in srgb,var(--acc) 35%,var(--line));background:color-mix(in srgb,var(--acc) 9%,var(--panel));color:var(--ink);font:inherit;font-weight:700;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;white-space:nowrap;max-width:100%}
+.tabbar button.on{background:var(--acc);border-color:var(--acc);color:#fff;box-shadow:0 2px 6px color-mix(in srgb,var(--acc) 40%,transparent)}
+.tabbar .cnt{font-size:12px;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:color-mix(in srgb,currentColor 16%,transparent);display:inline-flex;align-items:center;justify-content:center}
+.catrow{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.catrow input[type=color]{width:44px;height:44px;border:0;background:none;padding:0;flex:none}
+.catrow .chip{flex:none}
+
+@keyframes hlp{0%,100%{box-shadow:0 0 0 0 transparent}20%,70%{box-shadow:0 0 0 3px var(--acc)}}
+.hl{animation:hlp 2.4s ease;border-radius:12px;background:color-mix(in srgb,var(--acc) 7%,transparent)}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>

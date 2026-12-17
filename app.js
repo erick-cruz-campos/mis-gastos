@@ -82,18 +82,22 @@ const BANKS0 = [
 const banks = () => S.settings.banks || BANKS0;
 const bankByName = n => banks().find(b => b.name.toLowerCase() === String(n || '').trim().toLowerCase());
 const NETWORKS = ['Visa', 'Mastercard', 'American Express', 'Carnet', 'Otra'];
+const cardTypes = () => S.settings.cardTypes || CARD_TYPES;
+const networks = () => S.settings.networks || NETWORKS;
+const incats = () => S.settings.incats || INCATS;
+const withCur = (list, v) => v && !list.includes(v) ? [...list, v] : list;
 const EV_TYPES = { tarea: 'Tarea', actividad: 'Actividad', seguimiento: 'Seguimiento' };
 const EV_STATUS = { pendiente: 'Pendiente', curso: 'En curso', concluida: 'Concluida' };
 const CURRENCIES = { MXN: 'es-MX', USD: 'en-US', EUR: 'es-ES' };
 
 const DEFAULT_SETTINGS = {
   theme: 'mapa', customAcc: '', mode: 'auto', font: 'Overpass', size: 16, calStyle: 'google', weekStart: 0,
-  alertDays: [7, 3, 1], showCardDates: true, currency: 'MXN', name: 'Mis Gastos', cats: null, banks: null, notif: false, hideAmounts: false, lockMin: 5, bell: true, backupEvery: 7, lastBackup: 0
+  alertDays: [7, 3, 1], showCardDates: true, currency: 'MXN', name: 'Mis Gastos', cats: null, incats: null, cardTypes: null, networks: null, banks: null, notif: false, hideAmounts: false, lockMin: 5, bell: true, backupEvery: 7, lastBackup: 0
 };
 const S = { settings: { ...DEFAULT_SETTINGS }, accounts: [], txs: [], bills: [], events: [], budgets: [], vault: [], goals: [], recs: [] };
 const KINDS = ['accounts', 'txs', 'bills', 'events', 'budgets', 'vault', 'goals', 'recs'];
 const cats = () => S.settings.cats || CATS;
-const catById = id => cats().find(c => c.id === id) || INCATS.find(c => c.id === id) || { name: 'Sin categoría', color: '#6c757d' };
+const catById = id => cats().find(c => c.id === id) || incats().find(c => c.id === id) || { name: 'Sin categoría', color: '#6c757d' };
 const acc = id => S.accounts.find(a => a.id === id);
 let EXPORTING = false;
 const money = (n, sign) => { if (S.settings.hideAmounts && !EXPORTING) return '$ *****'; const v = Math.round((Number(n) || 0) * 100) / 100; const s = new Intl.NumberFormat(CURRENCIES[S.settings.currency] || 'es-MX', { style: 'currency', currency: S.settings.currency || 'MXN' }).format(Math.abs(v)); return (v < 0 ? '−' : sign && v > 0 ? '+' : '') + s; };
@@ -330,32 +334,32 @@ function alerts() {
   const out = [];
   for (const c of S.accounts.filter(isCredit)) {
     const ci = cardInfo(c);
-    if (ci.late) out.push({ sev: 'bad', date: ci.due, title: 'Pago vencido: ' + c.name, sub: 'Mínimo ' + money(ci.minRest) + '. Puede generar comisión por pago tardío' + (c.lateFee ? ' (' + money(c.lateFee) + ' + IVA)' : '') + ' e intereses moratorios.', href: '#tarjetas', amount: ci.minRest, card: c.id });
+    if (ci.late) out.push({ sev: 'bad', date: ci.due, title: 'Pago vencido: ' + c.name, sub: 'Mínimo ' + money(ci.minRest) + '. Puede generar comisión por pago tardío' + (c.lateFee ? ' (' + money(c.lateFee) + ' + IVA)' : '') + ' e intereses moratorios.', href: '#tarjetas/' + c.id, amount: ci.minRest, card: c.id });
     else if (ci.exig > 0 && !ci.paidFull) {
       const dd = diffDays(ci.due, t0);
-      if (dd >= 0 && dd <= maxD) out.push({ sev: dd <= 1 ? 'bad' : dd <= 3 ? 'warn' : 'acc', date: ci.due, title: 'Pagar ' + c.name, sub: 'Para no generar intereses ' + money(ci.pngi) + ' • mínimo ' + money(ci.minRest), href: '#tarjetas', amount: ci.pngi, card: c.id });
+      if (dd >= 0 && dd <= maxD) out.push({ sev: dd <= 1 ? 'bad' : dd <= 3 ? 'warn' : 'acc', date: ci.due, title: 'Pagar ' + c.name, sub: 'Para no generar intereses ' + money(ci.pngi) + ' • mínimo ' + money(ci.minRest), href: '#tarjetas/' + c.id, amount: ci.pngi, card: c.id });
     }
     const dc = diffDays(ci.nc, t0);
-    if (dc >= 0 && dc <= 3) out.push({ sev: 'info', date: ci.nc, title: 'Corte de ' + c.name, sub: 'Compras después del corte pasan al siguiente estado de cuenta.', href: '#tarjetas' });
+    if (dc >= 0 && dc <= 3) out.push({ sev: 'info', date: ci.nc, title: 'Corte de ' + c.name, sub: 'Compras después del corte pasan al siguiente estado de cuenta.', href: '#tarjetas/' + c.id, card: c.id });
   }
   for (const b of S.bills) {
     const due = billNextDue(b); if (!due) continue;
     const rest = b.kind === 'deuda' ? Number(b.amount) - billAbonos(b) : Number(b.amount) - billPaidIn(b, due.getFullYear(), due.getMonth());
     if (rest <= 0.5) continue;
     const dd = diffDays(due, t0);
-    if (dd < 0) out.push({ sev: 'bad', date: due, title: 'Vencido: ' + b.name, sub: 'Pendiente ' + money(rest), href: '#compromisos', amount: rest, bill: b.id });
-    else if (dd <= maxD) out.push({ sev: dd <= 1 ? 'bad' : dd <= 3 ? 'warn' : 'acc', date: due, title: b.name, sub: 'Por pagar ' + money(rest), href: '#compromisos', amount: rest, bill: b.id });
+    if (dd < 0) out.push({ sev: 'bad', date: due, title: 'Vencido: ' + b.name, sub: 'Pendiente ' + money(rest), href: '#compromisos/' + b.id, amount: rest, bill: b.id });
+    else if (dd <= maxD) out.push({ sev: dd <= 1 ? 'bad' : dd <= 3 ? 'warn' : 'acc', date: due, title: b.name, sub: 'Por pagar ' + money(rest), href: '#compromisos/' + b.id, amount: rest, bill: b.id });
   }
   for (const e of S.events) {
     if (e.status === 'concluida' || !e.remind) continue;
     const d = parse(e.end || e.start), dd = diffDays(d, t0);
-    if (dd >= -1 && dd <= Number(e.remind)) out.push({ sev: dd <= 0 ? 'warn' : 'info', date: d, title: (EV_TYPES[e.type] || 'Evento') + ': ' + e.title, sub: e.end ? 'Conclusión ' + fdate(e.end) : 'Inicio ' + fdate(e.start), href: '#calendario', ev: e.id });
+    if (dd >= -1 && dd <= Number(e.remind)) out.push({ sev: dd <= 0 ? 'warn' : 'info', date: d, title: (EV_TYPES[e.type] || 'Evento') + ': ' + e.title, sub: e.end ? 'Conclusión ' + fdate(e.end) : 'Inicio ' + fdate(e.start), href: '#calendario/' + e.id, ev: e.id });
   }
   if (S.budgets.length) {
     const mS = ymd(new Date(t0.getFullYear(), t0.getMonth(), 1)), mE = ymd(new Date(t0.getFullYear(), t0.getMonth() + 1, 0)), sp = Object.fromEntries(spentByCat(mS, mE));
-    for (const b of S.budgets) { const sv = sp[b.cat] || 0, pc = b.amount ? sv / b.amount * 100 : 0; if (pc >= 80) out.push({ sev: 'warn', date: t0, title: 'Presupuesto de ' + catById(b.cat).name + ' al ' + Math.round(pc) + '%', sub: pc >= 100 ? 'Te pasaste por ' + money(sv - b.amount) : 'Te quedan ' + money(b.amount - sv) + ' este mes', href: '#presupuestos' }); }
+    for (const b of S.budgets) { const sv = sp[b.cat] || 0, pc = b.amount ? sv / b.amount * 100 : 0; if (pc >= 80) out.push({ sev: 'warn', date: t0, title: 'Presupuesto de ' + catById(b.cat).name + ' al ' + Math.round(pc) + '%', sub: pc >= 100 ? 'Te pasaste por ' + money(sv - b.amount) : 'Te quedan ' + money(b.amount - sv) + ' este mes', href: '#presupuestos/' + b.id }); }
   }
-  if (backupDue()) out.push({ sev: 'info', date: t0, title: 'Haz un respaldo de tus datos', sub: 'Guárdalo en Google Drive, tu correo o WhatsApp para no perderlos si cambias de celular.', href: '#ajustes' });
+  if (backupDue()) out.push({ sev: 'info', date: t0, title: 'Haz un respaldo de tus datos', sub: 'Guárdalo en Google Drive, tu correo o WhatsApp para no perderlos si cambias de celular.', href: '#ajustes/datos' });
   return out.sort((a, b) => a.date - b.date);
 }
 function backupDue() { if (inFrame) return false; const ev = Number(S.settings.backupEvery ?? 7); if (!ev) return false; const lb = Number(S.settings.lastBackup) || 0; return lb ? Date.now() - lb > ev * 864e5 : S.txs.filter(t => !t.demo).length >= 10; }
@@ -381,7 +385,24 @@ const svg = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const NAV = [['inicio', 'Inicio'], ['movimientos', 'Movimientos'], ['tarjetas', 'Tarjetas'], ['calendario', 'Calendario'], ['reportes', 'Reportes'], ['compromisos', 'Compromisos'], ['presupuestos', 'Presupuestos'], ['metas', 'Metas de ahorro'], ['cuentas', 'Cuentas'], ['claves', 'Contraseñas'], ['guia', 'Guía de tarjetas'], ['ajustes', 'Configuración']];
 const TABS = ['inicio', 'movimientos', 'tarjetas', 'calendario', 'mas'];
 let view = 'inicio';
-function route() { const h = location.hash.slice(1); view = [...NAV.map(n => n[0]), 'mas'].includes(h) ? h : 'inicio'; render(); window.scrollTo(0, 0); }
+function route() {
+  const [h, prm] = location.hash.slice(1).split('/'), param = prm ? decodeURIComponent(prm) : '';
+  if ($('#modal') && $('#modal').innerHTML && !location.hash.startsWith('#activar')) closeModal();
+  view = [...NAV.map(n => n[0]), 'mas'].includes(h) ? h : 'inicio';
+  let target = null, after = null;
+  if (param) {
+    if (view === 'tarjetas' && acc(param)) { UIT.tarjetas = param; target = `[data-card="${CSS.escape(param)}"]`; }
+    else if (view === 'compromisos') { const b = S.bills.find(x => x.id === param); if (b) { UIT.comp = b.kind === 'deuda' ? 'deudas' : 'mensuales'; target = `[data-bill="${CSS.escape(param)}"]`; } else if (S.recs.some(r => r.id === param)) { UIT.comp = 'ingresos'; target = `[data-act=edit-rec][data-id="${CSS.escape(param)}"]`; } }
+    else if (view === 'calendario') { const ev = S.events.find(x => x.id === param); if (ev) after = () => evForm(ev); }
+    else if (view === 'presupuestos') target = `[data-act=edit-budget][data-id="${CSS.escape(param)}"]`;
+    else if (['ajustes', 'cuentas'].includes(view)) UIT[view] = param;
+    try { localStorage.setItem('cg-tabs', JSON.stringify(UIT)); } catch (e) { }
+    history.replaceState(null, '', '#' + view);
+  }
+  render(); window.scrollTo(0, 0);
+  if (target) setTimeout(() => { const el = $('#main ' + target); if (!el) return; el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('hl'); setTimeout(() => el.classList.remove('hl'), 2600); }, 60);
+  if (after) setTimeout(after, 60);
+}
 function renderNav() {
   const inMore = !TABS.includes(view);
   $('#tabs').innerHTML = TABS.map(k => `<a href="#${k}" class="${view === k || (k === 'mas' && inMore) ? 'on' : ''}">${svg(k)}<span>${k === 'mas' ? 'Más' : NAV.find(n => n[0] === k)[1]}</span></a>`).join('');
@@ -461,6 +482,9 @@ function emptyStart() {
   return `<div class="card" style="text-align:center;padding:28px 18px"><h3 style="justify-content:center;font-size:22px">Bienvenido</h3><p class="mute" style="max-width:520px;margin:0 auto 16px">Empieza dando de alta tu efectivo, tus tarjetas de débito y crédito. Después registra gastos, pagos y abonos; la app calcula saldos, fechas de corte, pagos mínimos y te avisa antes de cada fecha límite.</p><div class="btns" style="justify-content:center"><button class="btn p" data-act="new-acc">Agregar efectivo o débito</button><button class="btn p" data-act="new-card">Agregar tarjeta de crédito</button><button class="btn" data-act="demo">Probar con datos de ejemplo</button></div></div>`;
 }
 
+const UIT = (() => { try { return JSON.parse(localStorage.getItem('cg-tabs') || '{}'); } catch (e) { return {}; } })();
+const tabOf = (k, items) => items.some(i => i[0] === UIT[k]) ? UIT[k] : items[0][0];
+const tabBar = (k, items, cur) => `<div class="tabbar" role="tablist">${items.map(([v, n, c]) => `<button type="button" role="tab" aria-selected="${cur === v}" class="${cur === v ? 'on' : ''}" data-act="tab" data-k="${k}" data-v="${esc(v)}">${esc(n)}${c != null ? `<span class="cnt">${c}</span>` : ''}</button>`).join('')}</div>`;
 V.inicio = () => {
   const t0 = today(), mt = monthTotals(t0.getFullYear(), t0.getMonth());
   const liquid = S.accounts.filter(a => !isCredit(a)).reduce((s, a) => s + balance(a), 0);
@@ -485,7 +509,7 @@ V.inicio = () => {
   ${flowCard()}
   <div class="grid sect">
     <div class="card"><h3>Próximos pagos y avisos <a href="#compromisos">Compromisos</a></h3>${al.length ? al.slice(0, 7).map(alertRow).join('') : '<div class="empty"><b>Todo al corriente</b>No hay pagos en los próximos ' + Math.max(...S.settings.alertDays, 0) + ' días.</div>'}</div>
-    <div class="card"><h3>Tarjetas de crédito <a href="#tarjetas">Ver todas</a></h3>${credits.length ? credits.map(c => { const ci = cardInfo(c); const u = Math.min(100, ci.use * 100); return `<a class="row click" href="#tarjetas" style="text-decoration:none;color:inherit;display:block"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(c.name)}</b><span class="num"><b>${money(ci.debt)}</b></span></div><div class="bar" style="margin:6px 0"><i class="${u > 70 ? 'bad' : u > 30 ? 'warn' : 'ok'}" style="width:${u.toFixed(1)}%"></i></div><div class="small mute" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>Corte ${fdateS(ci.nc)}</span><span>Límite de pago ${fdateS(ci.showDue)}</span></div></a>`; }).join('') : '<div class="empty">Aún no tienes tarjetas.<br><button class="btn sm" style="margin-top:8px" data-act="new-card">Agregar tarjeta</button></div>'}</div>
+    <div class="card"><h3>Tarjetas de crédito <a href="#tarjetas">Ver todas</a></h3>${credits.length ? credits.map(c => { const ci = cardInfo(c); const u = Math.min(100, ci.use * 100); return `<a class="row click" href="#tarjetas/${esc(c.id)}" style="text-decoration:none;color:inherit;display:block"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(c.name)}</b><span class="num"><b>${money(ci.debt)}</b></span></div><div class="bar" style="margin:6px 0"><i class="${u > 70 ? 'bad' : u > 30 ? 'warn' : 'ok'}" style="width:${u.toFixed(1)}%"></i></div><div class="small mute" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>Corte ${fdateS(ci.nc)}</span><span>Límite de pago ${fdateS(ci.showDue)}</span></div></a>`; }).join('') : '<div class="empty">Aún no tienes tarjetas.<br><button class="btn sm" style="margin-top:8px" data-act="new-card">Agregar tarjeta</button></div>'}</div>
   </div>
   ${S.settings.hideGuide ? '' : `<div class="card sect guide"><h3>Cómo usar la app <button class="btn sm" data-act="hideguide">Ocultar</button></h3><ol>
     <li><b>Da de alta dónde está tu dinero.</b> Tu efectivo y tus cuentas de débito en <a href="#cuentas">Cuentas</a>; tus tarjetas de crédito en <a href="#tarjetas">Tarjetas</a>. Solo una vez.</li>
@@ -524,13 +548,15 @@ function ccVisual(c) {
   return `<div class="cc" style="background:linear-gradient(135deg,${esc(col)},color-mix(in srgb,${esc(col)} 55%,#000))"><div class="b"><span>${esc(c.bank || 'Banco')}</span><span style="font-size:13px;opacity:.9">${esc(c.cardType || '')}</span></div><div class="chipx"></div><div class="n">•••• •••• •••• ${esc(c.last4 || '0000')}</div><div class="bt"><span>${esc(c.product || c.name)}</span><b style="font-size:15px">${esc(c.network || '')}</b></div></div>`;
 }
 V.tarjetas = () => {
-  const cs = S.accounts.filter(isCredit);
+  const cs = S.accounts.filter(isCredit), im = installments().active.length;
+  const TT = cs.length > 1 || im ? [['todas', 'Todas', cs.length], ...cs.map(c => [c.id, c.name]), ...(im ? [['mens', 'Mensualidades', im]] : [])] : null, tt = TT ? tabOf('tarjetas', TT) : 'todas';
   return `<div class="ph"><h2>Tarjetas de crédito</h2><div class="btns"><a class="btn" href="#guia">Cómo funcionan</a><button class="btn p" data-act="new-card">+ Tarjeta</button></div></div>
   <p class="help">Da de alta cada tarjeta de crédito con su día de corte y su día límite de pago; la app te avisa antes de cada fecha. Cuando registres un gasto con “Tarjeta de crédito” se suma a su deuda; cuando le pagues usa “Registrar pago”. Aquí ves cuánto pagar para no generar intereses, el mínimo y la fecha límite.</p>
-  ${cs.length ? cs.map(c => {
+  ${TT ? tabBar('tarjetas', TT, tt) : ''}
+  ${cs.length ? cs.filter(c => tt === 'todas' || tt === c.id).map(c => {
     const ci = cardInfo(c), u = Math.min(100, ci.use * 100), dd = diffDays(ci.showDue, today());
     const st = ci.late ? '<span class="chip bad">Pago vencido</span>' : ci.exig <= 0 ? '<span class="chip ok">Sin saldo al corte</span>' : ci.paidFull ? '<span class="chip ok">Pagado para no generar intereses</span>' : ci.payAfter >= ci.minimo ? `<span class="chip warn" style="white-space:normal">Mínimo cubierto • faltan ${dd} días para liquidar sin intereses</span>` : `<span class="chip ${dd <= 3 ? 'bad' : 'acc'}">Faltan ${dd} días para pagar</span>`;
-    return `<div class="card sect"><div class="ccwrap">${ccVisual(c)}<div>
+    return `<div class="card sect" data-card="${esc(c.id)}"><div class="ccwrap">${ccVisual(c)}<div>
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">${st}<div class="btns"><button class="btn sm p" data-act="pay-card" data-id="${esc(c.id)}">Registrar pago</button><button class="btn sm" data-act="edit-acc" data-id="${esc(c.id)}">Editar</button></div></div>
       <div class="kv">
         <div><span>Deuda total</span><b>${money(ci.debt)}</b></div>
@@ -549,7 +575,7 @@ V.tarjetas = () => {
         ${ci.exig > ci.minimo && c.rate ? `<span>Si solo pagas el mínimo, pagarías aprox. <b class="neg">${money(ci.interestIfMin)}</b> de intereses con IVA el próximo mes.</span>` : ''}
       </div></div></div></div>`;
   }).join('') : `<div class="card empty"><b>No tienes tarjetas registradas</b>Agrega una tarjeta con su día de corte y su día límite de pago para que la app te avise.<br><button class="btn p" style="margin-top:12px" data-act="new-card">Agregar tarjeta de crédito</button></div>`}
-  ${installmentsCard()}`;
+  ${tt === 'todas' || tt === 'mens' ? installmentsCard() : ''}`;
 };
 
 function installments() {
@@ -578,22 +604,35 @@ function installmentsCard() {
    <h4 style="margin:14px 0 4px">Compras a meses activas</h4>
    ${active.sort((a, b) => a.last - b.last).map(x => `<div class="row click" data-tx="${esc(x.t.id)}"><div class="mid"><div class="t">${esc(x.t.desc || catById(x.t.cat).name)}</div><div class="d">${esc(x.c.name)} • ${isFijo(x.t) ? 'Plazos fijos' : 'MSI'} • faltan ${x.left} de ${x.t.msi} • última ${fdateS(x.last)}</div></div><div class="amt num">${money(x.per)}<div class="small mute">resta ${money(x.rest)}</div></div></div>`).join('')}</div>`;
 }
-V.cuentas = () => `<div class="ph"><h2>Cuentas</h2><button class="btn p" data-act="new-acc">+ Cuenta</button></div>
-  <p class="help">Tu efectivo y tus cuentas o tarjetas de débito, con el saldo que llevas. Dalas de alta una sola vez con el saldo que tienes hoy; después cada gasto, ingreso o transferencia lo actualiza solo. Las tarjetas de crédito se dan de alta en Tarjetas.</p>
-  <div class="card">${S.accounts.length ? S.accounts.map(a => `<div class="row click" data-act="edit-acc" data-id="${esc(a.id)}"><div class="ic" style="background:${esc(a.color || '#0f9d8a')}">${a.type === 'efectivo' ? '$' : a.type === 'debito' ? 'D' : 'C'}</div><div class="mid"><div class="t">${esc(a.name)}</div><div class="d">${a.type === 'efectivo' ? 'Efectivo' : a.type === 'debito' ? 'Tarjeta de débito' : 'Tarjeta de crédito'}${a.bank ? ' • ' + esc(a.bank) : ''}${a.last4 ? ' • ' + esc(a.last4) : ''}</div></div><div class="amt num ${isCredit(a) ? 'neg' : ''}">${isCredit(a) ? money(-balance(a)) : money(balance(a))}</div></div>`).join('') : '<div class="empty">Sin cuentas todavía.</div>'}</div>
+V.cuentas = () => {
+  const G = [['efectivo', 'Efectivo', 'Efectivo', a => a.type === 'efectivo'], ['cuenta', 'Cuentas', 'Cuentas bancarias y de ahorro', a => a.type === 'cuenta'], ['debito', 'Débito', 'Tarjetas de débito', a => a.type === 'debito'], ['credito', 'Crédito', 'Tarjetas de crédito', isCredit]];
+  const CT = [['todas', 'Todas', S.accounts.length], ...G.map(([k, n, , f]) => [k, n, S.accounts.filter(f).length])], ct = tabOf('cuentas', CT);
+  const row = a => `<div class="row click" data-act="edit-acc" data-id="${esc(a.id)}"><div class="ic" style="background:${esc(a.color || '#0f9d8a')}">${a.type === 'efectivo' ? '$' : a.type === 'debito' ? 'D' : a.type === 'cuenta' ? 'B' : 'C'}</div><div class="mid"><div class="t">${esc(a.name)}</div><div class="d">${a.type === 'efectivo' ? 'Efectivo' : a.type === 'debito' ? 'Tarjeta de débito' : a.type === 'cuenta' ? 'Cuenta bancaria' : 'Tarjeta de crédito'}${a.bank ? ' • ' + esc(a.bank) : ''}${a.last4 ? ' • ' + esc(a.last4) : ''}</div></div><div class="amt num ${isCredit(a) ? 'neg' : ''}">${isCredit(a) ? money(-balance(a)) : money(balance(a))}</div></div>`;
+  const sec = ([k, , title, f]) => {
+    const l = S.accounts.filter(f); if (!l.length && ct === 'todas') return '';
+    const tot = l.reduce((x, a) => x + (isCredit(a) ? -balance(a) : balance(a)), 0);
+    const add = k === 'credito' ? '<button class="btn sm" data-act="new-card">+ Tarjeta</button>' : `<button class="btn sm" data-act="new-acc" data-accty="${k}">+ ${k === 'efectivo' ? 'Efectivo' : k === 'cuenta' ? 'Cuenta' : 'Débito'}</button>`;
+    return `<div class="card sect"><h3>${title} <span class="num ${tot < 0 ? 'neg' : ''}" style="font-size:15px">${money(tot)}</span></h3>${l.length ? l.map(row).join('') : `<div class="empty">Nada aquí todavía.</div>`}<div class="btns" style="margin-top:10px">${add}</div></div>`;
+  };
+  const body = G.filter(g => ct === 'todas' || ct === g[0]).map(sec).join('');
+  return `<div class="ph"><h2>Cuentas</h2>${ct === 'credito' ? '<button class="btn p" data-act="new-card">+ Tarjeta</button>' : `<button class="btn p" data-act="new-acc" data-accty="${ct}">+ Cuenta</button>`}</div>
+  <p class="help">Tu efectivo, tus cuentas y tus tarjetas, con el saldo que llevas. Usa las pestañas para ver solo un tipo. Dalas de alta una sola vez con el saldo que tienes hoy; después cada gasto, ingreso o transferencia lo actualiza solo.</p>
+  ${tabBar('cuentas', CT, ct)}
+  ${body || '<div class="card empty"><b>Sin cuentas todavía</b>Agrega tu efectivo o una cuenta con el botón de arriba.</div>'}
   <p class="small mute">Toca una cuenta para editarla. En tarjetas de crédito el saldo negativo es lo que debes.</p>`;
+};
 
 V.compromisos = () => {
   const rec = S.bills.filter(b => b.kind !== 'deuda'), deu = S.bills.filter(b => b.kind === 'deuda'), t0 = today();
-  return `<div class="ph"><h2>Compromisos</h2><button class="btn p" data-act="new-bill">+ Compromiso</button></div>
+  const CT = [['mensuales', 'Pagos mensuales', rec.length], ['deudas', 'Abonos y deudas', deu.length], ['ingresos', 'Ingresos fijos', S.recs.length]], ct = tabOf('comp', CT);
+  return `<div class="ph"><h2>Compromisos</h2>${ct === 'ingresos' ? '<button class="btn p" data-act="new-rec">+ Ingreso fijo</button>' : '<button class="btn p" data-act="new-bill">+ Compromiso</button>'}</div>
   <p class="help">Pagos que se repiten cada mes (renta, luz, internet, Netflix, colegiaturas) y gastos o deudas que vas pagando con abonos. Si marcas un pago mensual como automático, se registra solo en su día con la cuenta o tarjeta que elijas.</p>
-  <div class="grid">
-  <div class="card"><h3>Pagos mensuales</h3>${rec.length ? rec.map(b => { const due = billNextDue(b); const paid = billPaidIn(b, t0.getFullYear(), t0.getMonth()); const ok = paid >= Number(b.amount) - 0.5; return `<div class="row"><div class="ic" style="background:${esc(catById(b.cat).color)}">${esc(catById(b.cat).name.slice(0, 2))}</div><div class="mid"><div class="t">${esc(b.name)}</div><div class="d">Día ${esc(b.day)} de cada mes • ${money(b.amount)}${b.auto && acc(b.autoAcc) ? ' • automático con ' + esc(acc(b.autoAcc).name) : ''}</div></div><div style="display:grid;gap:4px;justify-items:end">${ok ? '<span class="chip ok">Pagado este mes</span>' : `<span class="chip ${diffDays(due, t0) <= 3 ? 'bad' : 'acc'}">${esc(whenTxt(due))}</span>`}<div class="btns"><button class="btn sm" data-act="abono" data-id="${esc(b.id)}">${ok ? 'Abonar' : 'Pagar'}</button><button class="btn sm" data-act="edit-bill" data-id="${esc(b.id)}" aria-label="Editar">Editar</button></div></div></div>`; }).join('') : '<div class="empty">Sin pagos mensuales.</div>'}</div>
-  <div class="card"><h3>Gastos con abonos y deudas</h3>${deu.length ? deu.map(b => { const ab = billAbonos(b), tot = Number(b.amount) || 0, p = tot ? Math.min(100, ab / tot * 100) : 0; return `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><div class="mid"><div class="t">${esc(b.name)}</div><div class="d">${b.due ? 'Fecha límite ' + fdate(b.due) : 'Sin fecha límite'}${b.who ? ' • ' + esc(b.who) : ''}</div></div><div class="btns"><button class="btn sm p" data-act="abono" data-id="${esc(b.id)}">Abonar</button><button class="btn sm" data-act="edit-bill" data-id="${esc(b.id)}">Editar</button></div></div><div class="bar" style="margin:8px 0 4px"><i class="ok" style="width:${p.toFixed(1)}%"></i></div><div class="small" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>Abonado <b class="num">${money(ab)}</b> de ${money(tot)}</span><span>Resta <b class="num">${money(Math.max(0, tot - ab))}</b></span></div>${S.txs.filter(t => t.billId === b.id).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 4).map(t => `<div class="small mute num">${fdate(t.date)} • ${money(t.amount)} • ${esc(acc(t.from)?.name || '')}</div>`).join('')}</div>`; }).join('') : '<div class="empty">Sin gastos a abonos.</div>'}</div>
-  </div>
-  <div class="card sect"><h3>Ingresos fijos <button class="btn sm p" data-act="new-rec">+ Ingreso fijo</button></h3>
+  ${tabBar('comp', CT, ct)}
+  ${ct === 'mensuales' ? `<div class="card"><h3>Pagos mensuales</h3>${rec.length ? rec.map(b => { const due = billNextDue(b); const paid = billPaidIn(b, t0.getFullYear(), t0.getMonth()); const ok = paid >= Number(b.amount) - 0.5; return `<div class="row" data-bill="${esc(b.id)}"><div class="ic" style="background:${esc(catById(b.cat).color)}">${esc(catById(b.cat).name.slice(0, 2))}</div><div class="mid"><div class="t">${esc(b.name)}</div><div class="d">Día ${esc(b.day)} de cada mes • ${money(b.amount)}${b.auto && acc(b.autoAcc) ? ' • automático con ' + esc(acc(b.autoAcc).name) : ''}</div></div><div style="display:grid;gap:4px;justify-items:end">${ok ? '<span class="chip ok">Pagado este mes</span>' : `<span class="chip ${diffDays(due, t0) <= 3 ? 'bad' : 'acc'}">${esc(whenTxt(due))}</span>`}<div class="btns"><button class="btn sm" data-act="abono" data-id="${esc(b.id)}">${ok ? 'Abonar' : 'Pagar'}</button><button class="btn sm" data-act="edit-bill" data-id="${esc(b.id)}" aria-label="Editar">Editar</button></div></div></div>`; }).join('') : '<div class="empty">Sin pagos mensuales.</div>'}</div>` : ''}
+  ${ct === 'deudas' ? `<div class="card"><h3>Gastos con abonos y deudas</h3>${deu.length ? deu.map(b => { const ab = billAbonos(b), tot = Number(b.amount) || 0, p = tot ? Math.min(100, ab / tot * 100) : 0; return `<div class="row" data-bill="${esc(b.id)}" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><div class="mid"><div class="t">${esc(b.name)}</div><div class="d">${b.due ? 'Fecha límite ' + fdate(b.due) : 'Sin fecha límite'}${b.who ? ' • ' + esc(b.who) : ''}</div></div><div class="btns"><button class="btn sm p" data-act="abono" data-id="${esc(b.id)}">Abonar</button><button class="btn sm" data-act="edit-bill" data-id="${esc(b.id)}">Editar</button></div></div><div class="bar" style="margin:8px 0 4px"><i class="ok" style="width:${p.toFixed(1)}%"></i></div><div class="small" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>Abonado <b class="num">${money(ab)}</b> de ${money(tot)}</span><span>Resta <b class="num">${money(Math.max(0, tot - ab))}</b></span></div>${S.txs.filter(t => t.billId === b.id).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 4).map(t => `<div class="small mute num">${fdate(t.date)} • ${money(t.amount)} • ${esc(acc(t.from)?.name || '')}</div>`).join('')}</div>`; }).join('') : '<div class="empty">Sin gastos a abonos.</div>'}</div>` : ''}
+  ${ct === 'ingresos' ? `<div class="card"><h3>Ingresos fijos</h3>
    <p class="help">Tu sueldo u otros ingresos que llegan en días fijos. Se registran solos en la cuenta que elijas y cuentan en el flujo del mes de Inicio.</p>
-   ${S.recs.length ? S.recs.map(r => { const tm = today(); const got = recDates(r, tm.getFullYear(), tm.getMonth()).filter(d => S.txs.some(t => t.autoKey === r.id + '|' + d)).length, all = recDates(r, tm.getFullYear(), tm.getMonth()).length; return `<div class="row click" data-act="edit-rec" data-id="${esc(r.id)}"><div class="ic" style="background:${esc(catById(r.cat || 'in_sueldo').color)}">$</div><div class="mid"><div class="t">${esc(r.name)}</div><div class="d">${(r.days || []).map(d => 'día ' + d).join(' y ')} • ${esc(acc(r.acct)?.name || 'sin cuenta')}${r.auto === false ? ' • manual' : ' • automático'}</div></div><div style="display:grid;justify-items:end;gap:4px"><b class="num pos">${money(r.amount)}</b><span class="chip ${got >= all ? 'ok' : ''}">${got} de ${all} este mes</span></div></div>`; }).join('') : '<div class="empty"><b>Sin ingresos fijos</b>Por ejemplo: Sueldo $12,000 los días 15 y 30.</div>'}</div>`;
+   ${S.recs.length ? S.recs.map(r => { const tm = today(); const got = recDates(r, tm.getFullYear(), tm.getMonth()).filter(d => S.txs.some(t => t.autoKey === r.id + '|' + d)).length, all = recDates(r, tm.getFullYear(), tm.getMonth()).length; return `<div class="row click" data-act="edit-rec" data-id="${esc(r.id)}"><div class="ic" style="background:${esc(catById(r.cat || 'in_sueldo').color)}">$</div><div class="mid"><div class="t">${esc(r.name)}</div><div class="d">${(r.days || []).map(d => 'día ' + d).join(' y ')} • ${esc(acc(r.acct)?.name || 'sin cuenta')}${r.auto === false ? ' • manual' : ' • automático'}</div></div><div style="display:grid;justify-items:end;gap:4px"><b class="num pos">${money(r.amount)}</b><span class="chip ${got >= all ? 'ok' : ''}">${got} de ${all} este mes</span></div></div>`; }).join('') : '<div class="empty"><b>Sin ingresos fijos</b>Por ejemplo: Sueldo $12,000 los días 15 y 30.</div>'}</div>` : ''}`;
 };
 
 function budgetBars() {
@@ -725,47 +764,56 @@ const calThumb = s => s === 'google'
 V.ajustes = () => {
   const st = S.settings;
   const swatch = THEMES.map(t => `<button class="${st.theme === t.id ? 'on' : ''}" data-act="theme" data-v="${t.id}" title="${t.name}" aria-label="Tema ${t.name}" style="background:linear-gradient(135deg,${t.acc} 50%,${t.pri} 50%)"></button>`).join('');
-  return `<div class="ph"><h2>Configuración</h2></div>
-  <p class="help">Personaliza colores, letra y estilo del calendario, decide con cuántos días de anticipación quieres avisos, edita los catálogos de bancos y categorías, y haz respaldos de tus datos.</p>
-  ${secCard()}
-  <div class="card sect"><h3>Apariencia</h3>
+  const AT = [['seguridad', 'Seguridad'], ['apariencia', 'Apariencia'], ['calendario', 'Calendario'], ['avisos', 'Avisos'], ['catalogos', 'Catálogos'], ['datos', 'Respaldos'], ['app', 'App y versión']], at = tabOf('ajustes', AT);
+  const P = {
+    seguridad: () => secCard(),
+    apariencia: () => `<div class="card sect"><h3>Apariencia</h3>
    <div class="setrow"><div><b>Tema de color</b><span class="small mute">Elige una combinación o tu propio color.</span></div><div class="sw" style="flex-basis:100%">${swatch}<label class="btn sm" style="position:relative;${st.theme === 'custom' ? 'border-color:var(--acc)' : ''}">Mi color <input type="color" id="customAcc" value="${esc(st.customAcc || '#d6127e')}" style="width:28px;height:28px;border:0;padding:0;background:none"></label></div></div>
    <div class="setrow"><div><b>Modo</b></div><div class="seg">${[['auto', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro']].map(([v, n]) => `<button class="${st.mode === v ? 'on' : ''}" data-act="set" data-k="mode" data-v="${v}">${n}</button>`).join('')}</div></div>
    <div class="setrow"><div><b>Tipografía</b></div><div class="opt" style="flex-basis:100%">${FONTS.map(f => `<button class="${st.font === f.id ? 'on' : ''}" data-act="set" data-k="font" data-v="${f.id}" style="font-family:${f.g ? `'${f.id}',` : ''}system-ui;font-size:17px">${f.name}<br><span class="small mute">$1,234.50</span></button>`).join('')}</div></div>
    <div class="setrow"><div><b>Tamaño de letra</b></div><div class="seg">${[[14, 'Chica'], [16, 'Normal'], [18, 'Grande']].map(([v, n]) => `<button class="${+st.size === v ? 'on' : ''}" data-act="set" data-k="size" data-v="${v}">${n}</button>`).join('')}</div></div>
    <div class="setrow"><div><b>Guía “Cómo usar la app” en Inicio</b></div><div class="seg">${[[false, 'Mostrar'], [true, 'Ocultar']].map(([v, n]) => `<button class="${!!st.hideGuide === v ? 'on' : ''}" data-act="set" data-k="hideGuide" data-v="${v}">${n}</button>`).join('')}</div></div>
    <div class="setrow"><div><b>Nombre de la app</b></div><input id="appname" value="${esc(st.name)}" maxlength="24" style="min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 12px;font-size:16px;width:200px"></div>
-  </div>
-  <div class="card sect"><h3>Calendario</h3>
+  </div>`,
+    calendario: () => `<div class="card sect"><h3>Calendario</h3>
    <div class="calprev">${[['google', 'Estilo Google', 'Eventos como barras de color en cada día'], ['apple', 'Estilo Apple', 'Vista limpia con puntos y lista del día']].map(([v, n, d]) => `<button class="${st.calStyle === v ? 'on' : ''}" data-act="set" data-k="calStyle" data-v="${v}">${calThumb(v)}<b>${n}</b><br><span class="small mute">${d}</span></button>`).join('')}</div>
    <div class="setrow"><div><b>La semana empieza en</b></div><div class="seg">${[[0, 'Domingo'], [1, 'Lunes']].map(([v, n]) => `<button class="${+st.weekStart === v ? 'on' : ''}" data-act="set" data-k="weekStart" data-v="${v}">${n}</button>`).join('')}</div></div>
    <div class="setrow"><div><b>Mostrar cortes y fechas de pago</b><span class="small mute">De tus tarjetas y compromisos</span></div><div class="seg">${[[true, 'Sí'], [false, 'No']].map(([v, n]) => `<button class="${st.showCardDates === v ? 'on' : ''}" data-act="set" data-k="showCardDates" data-v="${v}">${n}</button>`).join('')}</div></div>
-  </div>
-  <div class="card sect"><h3>Avisos de pago</h3>
+  </div>`,
+    avisos: () => `<div class="card sect"><h3>Avisos de pago</h3>
    <div class="setrow"><div><b>Avisarme con anticipación</b><span class="small mute">Los avisos aparecen en Inicio y en el calendario de tu celular si los exportas.</span></div><div class="seg">${[1, 3, 5, 7, 10, 15].map(v => `<button class="${(st.alertDays || []).includes(v) ? 'on' : ''}" data-act="alertday" data-v="${v}">${v} d</button>`).join('')}</div></div>
    <div class="setrow"><div><b>Recordatorios en el calendario del celular</b><span class="small mute">Descarga un archivo .ics con todas tus fechas de pago y alarmas; ábrelo en Google Calendar o en Calendario de iPhone y te llegarán notificaciones.</span></div><button class="btn" data-act="ics">Exportar recordatorios</button></div>
    <div class="setrow"><div><b>Campana de avisos</b><span class="small mute">Muestra arriba una campana con el número de pagos y tareas próximas.</span></div><div class="seg">${[[true, 'Activa'], [false, 'Oculta']].map(([v, n]) => `<button class="${(st.bell !== false) === v ? 'on' : ''}" data-act="set" data-k="bell" data-v="${v}">${n}</button>`).join('')}</div></div>
    <div class="setrow"><div><b>Notificaciones en el celular</b><span class="small mute">${inFrame ? 'Disponibles en la versión instalada en tu celular (erick-cruz-campos.github.io/mis-gastos).' : 'Te avisa de pagos y tareas próximas cuando abres la app y mientras está abierta o en segundo plano. En iPhone necesitas tenerla instalada en tu pantalla de inicio (iOS 16.4 o más nuevo). Con la seguridad activada no muestra montos.'}</span></div>${inFrame || !('Notification' in window) ? '' : `<div class="btns"><button class="btn ${st.notif ? '' : 'p'}" data-act="notif">${st.notif ? 'Desactivar' : 'Activar'}</button>${st.notif ? '<button class="btn" data-act="notif-test">Probar</button>' : ''}</div>`}</div>
-  </div>
-  <div class="card sect"><h3>Catálogos</h3>
+  </div>`,
+    catalogos: () => `<div class="card sect"><h3>Catálogos</h3>
+   <p class="help">Listas que usa la app en los formularios. Puedes agregar, cambiar el nombre o quitar cualquier elemento.</p>
    <div class="setrow"><div><b>Moneda</b></div><div class="seg">${Object.keys(CURRENCIES).map(v => `<button class="${st.currency === v ? 'on' : ''}" data-act="set" data-k="currency" data-v="${v}">${v}</button>`).join('')}</div></div>
-   <div class="setrow"><div><b>Bancos y tipos de tarjeta</b><span class="small mute">${banks().length} bancos y ${banks().reduce((s, b) => s + b.cards.length, 0)} tarjetas en el catálogo. Se sugieren al dar de alta una tarjeta.</span></div><button class="btn" data-act="banks">Administrar</button></div>
-   <div class="setrow"><div><b>Categorías de gasto</b><span class="small mute">${cats().map(c => esc(c.name)).join(', ')}</span></div><button class="btn" data-act="cats">Editar</button></div>
-  </div>
-  <div class="card sect"><h3>Usarla en tu celular</h3><div class="info small">${inFrame ? `<p>Abre esta app desde la app de Claude o desde el navegador de tu celular; tus datos se guardan en tu cuenta y son los mismos en la computadora y el celular.</p><p><b>Acceso directo:</b> en el navegador del celular, abre el menú (⋮ en Android, Compartir en iPhone) y elige “Agregar a pantalla de inicio”.</p></div></div>` : `
+   <div class="setrow"><div><b>Bancos y sus tarjetas</b><span class="small mute">${banks().length} bancos y ${banks().reduce((x, b) => x + b.cards.length, 0)} tarjetas. Se sugieren al dar de alta una tarjeta.</span></div><button class="btn" data-act="banks">Editar</button></div>
+   <div class="setrow"><div><b>Tipos de tarjeta</b><span class="small mute">${cardTypes().map(esc).join(', ')}</span></div><button class="btn" data-act="catlist" data-k="cardTypes">Editar</button></div>
+   <div class="setrow"><div><b>Redes de tarjeta</b><span class="small mute">${networks().map(esc).join(', ')}</span></div><button class="btn" data-act="catlist" data-k="networks">Editar</button></div>
+   <div class="setrow"><div><b>Categorías de gasto</b><span class="small mute">${cats().length} categorías: ${cats().slice(0, 5).map(c => esc(c.name)).join(', ')}${cats().length > 5 ? '…' : ''}</span></div><button class="btn" data-act="cats" data-k="cats">Editar</button></div>
+   <div class="setrow"><div><b>Categorías de ingreso</b><span class="small mute">${incats().map(c => esc(c.name)).join(', ')}</span></div><button class="btn" data-act="cats" data-k="incats">Editar</button></div>
+  </div>`,
+    app: () => `<div class="card sect"><h3>Usarla en tu celular</h3><div class="info small">${inFrame ? `<p>Abre esta app desde la app de Claude o desde el navegador de tu celular; tus datos se guardan en tu cuenta y son los mismos en la computadora y el celular.</p><p><b>Acceso directo:</b> en el navegador del celular, abre el menú (⋮ en Android, Compartir en iPhone) y elige “Agregar a pantalla de inicio”.</p></div></div>` : `
    <p><b>Android (Chrome):</b> abre la app, toca el menú ⋮ y elige “Instalar aplicación” o “Agregar a pantalla principal”.</p>
    <p><b>iPhone (Safari):</b> abre la app, toca Compartir y elige “Agregar a inicio”.</p>
    <p class="mute">Esta versión funciona sin internet y guarda tus datos en este dispositivo. Haz respaldos seguido.</p></div></div>`}
   <div class="card sect"><h3>Versión y actualizaciones</h3>
    ${!inFrame ? (() => { try { const x = JSON.parse(localStorage.getItem(LSA) || 'null'); return x ? '<div class="setrow"><div><b>Activación</b><span class="small mute">Activada' + (x.n ? ' para ' + esc(x.n) : '') + (x.exp ? ' hasta el ' + fdate(ymd(new Date(x.exp))) : '') + '.</span></div></div>' : ''; } catch (e) { return ''; } })() : ''}<div class="setrow"><div><b>Versión ${APP_VERSION}</b><span class="small mute">${inFrame ? 'Dentro de Claude la app se actualiza sola y tus datos se quedan en tu cuenta.' : 'Cuando haya una versión nueva te aparece un aviso con el botón Actualizar. Antes de instalarla se guarda un respaldo de tus datos en el teléfono.'}</span></div>${inFrame ? '' : '<button class="btn" data-act="check-upd">Buscar actualización</button>'}</div>
    ${!inFrame && localStorage.getItem('cg-respaldo-previo') ? '<div class="setrow"><div><b>Respaldo previo a la última actualización</b><span class="small mute">Si algo no se ve bien después de actualizar, puedes regresar tus datos a como estaban.</span></div><button class="btn" data-act="prev-restore">Recuperar</button></div>' : ''}
-   <details class="small mute"><summary style="cursor:pointer;font-weight:700;color:var(--ink);min-height:32px">Novedades de esta versión</summary><ul style="margin:6px 0 0;padding-left:20px">${NOVEDADES.map(n => '<li>' + esc(n) + '</li>').join('')}</ul></details></div>
-  <div class="card sect"><h3>Tus datos</h3>
+   <details class="small mute"><summary style="cursor:pointer;font-weight:700;color:var(--ink);min-height:32px">Novedades de esta versión</summary><ul style="margin:6px 0 0;padding-left:20px">${NOVEDADES.map(n => '<li>' + esc(n) + '</li>').join('')}</ul></details></div>`,
+    datos: () => `<div class="card sect"><h3>Tus datos</h3>
    <p class="small mute" style="margin-top:0">${db ? 'Se guardan en tu cuenta de Claude, solo tú los ves' : 'Se guardan en este dispositivo'}${VA.sec ? ', cifrados con tu contraseña. Los respaldos también se descargan cifrados.' : '.'}</p>
    ${inFrame ? '' : `<div class="setrow"><div><b>Respaldo fuera del teléfono</b><span class="small mute">Toca “Respaldar y compartir” y elige Google Drive, Gmail o WhatsApp para guardar una copia${VA.sec ? ' (va cifrada con tu contraseña)' : ''}. Último: ${st.lastBackup ? fdate(ymd(new Date(st.lastBackup))) : 'nunca'}.</span></div><button class="btn p" data-act="backup-share">Respaldar y compartir</button></div>
    <div class="setrow"><div><b>Recordarme respaldar</b><span class="small mute">Te avisa en la campana y en Inicio.</span></div><div class="seg">${[[7, 'Cada semana'], [30, 'Cada mes'], [0, 'No']].map(([v, n]) => `<button class="${Number(st.backupEvery ?? 7) === v ? 'on' : ''}" data-act="set" data-k="backupEvery" data-v="${v}">${n}</button>`).join('')}</div></div>
    <div class="setrow"><div><b>Copias automáticas en este teléfono</b><span class="small mute">Cada día que abres la app se guarda una copia; se conservan las de los últimos 7 días.</span></div><div class="btns"><select id="snapsel" aria-label="Copia" style="min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 10px;font-size:15px"><option value="">Cargando…</option></select><button class="btn" data-act="snap-restore">Recuperar</button></div></div>`}
-   <div class="btns"><button class="btn" data-act="backup">Descargar respaldo</button><label class="btn">Restaurar respaldo<input type="file" id="restore" accept=".json,application/json" hidden></label><button class="btn" data-act="demo">Cargar datos de ejemplo</button><button class="btn d" data-act="wipe">Borrar todo</button></div></div>`;
+   <div class="btns"><button class="btn" data-act="backup">Descargar respaldo</button><label class="btn">Restaurar respaldo<input type="file" id="restore" accept=".json,application/json" hidden></label><button class="btn" data-act="demo">Cargar datos de ejemplo</button><button class="btn d" data-act="wipe">Borrar todo</button></div></div>`
+  };
+  return `<div class="ph"><h2>Configuración</h2></div>
+  <p class="help">Personaliza colores, letra y estilo del calendario, decide con cuántos días de anticipación quieres avisos, edita los catálogos de bancos y categorías, y haz respaldos de tus datos. Elige una sección con las pestañas.</p>
+  ${tabBar('ajustes', AT, at)}
+  ${P[at]()}`;
 };
 
 /* ---------- modales ---------- */
@@ -802,7 +850,7 @@ const TX_HELP = {
 function txForm(t = {}, preset = {}) {
   t = { type: 'gasto', date: ymd(today()), ...preset, ...t };
   if (!S.accounts.length) { modal('Primero agrega dónde está tu dinero', '<p>Para registrar gastos necesitas dar de alta al menos una forma de pago: tu efectivo, una cuenta o tarjeta de débito, o una tarjeta de crédito. Así la app sabe de dónde sale cada gasto y lleva el saldo de cada una.</p>', '<button class="btn" data-act="new-card">Tarjeta de crédito</button><button class="btn p" data-act="new-acc">Efectivo o débito</button>'); return; }
-  const byType = ty => S.accounts.filter(a => ty === 'credito' ? isCredit(a) : ty === 'efectivo' ? a.type === 'efectivo' : a.type === 'debito');
+  const byType = ty => S.accounts.filter(a => ty === 'credito' ? isCredit(a) : ty === 'efectivo' ? a.type === 'efectivo' : (a.type === 'debito' || a.type === 'cuenta'));
   const liquid = S.accounts.filter(a => !isCredit(a)).map(a => [a.id, a.name]);
   const credits = S.accounts.filter(isCredit).map(a => [a.id, a.name]);
   const firstMethod = ty => ['efectivo', 'debito', 'credito'].find(m => (ty !== 'gasto' && m === 'credito') ? false : byType(m).length) || 'efectivo';
@@ -820,7 +868,7 @@ function txForm(t = {}, preset = {}) {
    <label data-show="transfer">Hacia<select name="tto">${opts(liquid, t.to)}</select></label>
    <label data-show="pago" class="full">Tarjeta de crédito que pagas<select name="card">${opts(credits, t.type === 'pago' ? t.to : '')}</select></label>
    <label data-show="abono" class="full">Compromiso al que abonas<select name="billId">${opts(S.bills.map(b => [b.id, b.name]), t.billId, S.bills.length ? '' : 'No hay compromisos: créalos en Compromisos')}</select></label>
-   <label data-show="gasto ingreso" id="catw" class="full">Categoría<select name="cat">${opts((t.type === 'ingreso' ? INCATS : cats()).map(c => [c.id, c.name]), t.cat)}</select><span class="hint">Para tus reportes y presupuestos</span></label>
+   <label data-show="gasto ingreso" id="catw" class="full">Categoría<select name="cat">${opts((t.type === 'ingreso' ? incats() : cats()).map(c => [c.id, c.name]), t.cat)}</select><span class="hint">Para tus reportes y presupuestos</span></label>
    <fieldset data-show="gasto" id="msiw"><legend>Forma de compra</legend>
     <input type="hidden" name="plan" value="${esc(Number(t.msi) > 1 ? (t.plan === 'fijo' ? 'fijo' : 'msi') : 'contado')}">
     <div class="seg fill" id="tplan">${[['contado', 'Contado'], ['msi', 'Meses sin intereses'], ['fijo', 'Plazos fijos']].map(([v, n]) => `<button type="button" data-p="${v}">${n}</button>`).join('')}</div>
@@ -888,7 +936,7 @@ function txForm(t = {}, preset = {}) {
       h.textContent = !a ? '' : isCredit(a) ? 'Deuda actual ' + money(balance(a)) + (Number(a.limit) ? ' • disponible ' + money(Number(a.limit) - balance(a)) : '') : 'Saldo actual ' + money(balance(a));
       $('#msiw', f).style.display = ty === 'gasto' && method === 'credito' ? '' : 'none';
       syncPlan();
-      const cv = f.cat.value; f.cat.innerHTML = opts((ty === 'ingreso' ? INCATS : cats()).map(c => [c.id, c.name]), cv);
+      const cv = f.cat.value; f.cat.innerHTML = opts((ty === 'ingreso' ? incats() : cats()).map(c => [c.id, c.name]), cv);
       const tip = $('#paytip', f); tip.innerHTML = '';
       if (ty === 'pago' && f.card.value) { const c = acc(f.card.value); if (c) { const ci = cardInfo(c); tip.innerHTML = `Para no generar intereses: <b>${money(ci.pngi)}</b> • Mínimo: <b>${money(ci.minRest)}</b> • Límite: ${fdate(ci.showDue)} <div class="btns" style="margin-top:6px"><button type="button" class="btn sm" data-fill="${ci.pngi.toFixed(2)}">Usar pago sin intereses</button><button type="button" class="btn sm" data-fill="${ci.minRest.toFixed(2)}">Usar mínimo</button></div>`; } }
       if (ty === 'abono' && f.billId.value) { const b = S.bills.find(x => x.id === f.billId.value); if (b) { const rest = b.kind === 'deuda' ? b.amount - billAbonos(b) : b.amount - billPaidIn(b, today().getFullYear(), today().getMonth()); tip.innerHTML = `Pendiente: <b>${money(Math.max(0, rest))}</b> <button type="button" class="btn sm" data-fill="${Math.max(0, rest).toFixed(2)}">Pagar todo</button>`; } }
@@ -940,8 +988,8 @@ function accForm(a = {}, credit) {
      <label>Día límite de pago<select name="dueDay">${opts(Array.from({ length: 31 }, (_, i) => [i + 1, 'Día ' + (i + 1)]), a.cutDay ? dueDayOf(a) : 21)}</select><span class="hint">Si cae en fin de semana, se recorre al lunes</span></label>
     </fieldset>
     <details class="full more"><summary>Más datos (opcional)</summary><p class="help">Solo si quieres que la app calcule tu crédito disponible, el pago mínimo y los intereses. Puedes dejarlo vacío.</p><div class="f">
-    <label>Red<select name="network">${opts(NETWORKS.map(n => [n, n]), a.network)}</select></label>
-    <label>Tipo de tarjeta<select name="cardType">${opts(CARD_TYPES.map(n => [n, n]), a.cardType)}</select></label>
+    <label>Red<select name="network">${opts(withCur(networks(), a.network).map(n => [n, n]), a.network)}</select></label>
+    <label>Tipo de tarjeta<select name="cardType">${opts(withCur(cardTypes(), a.cardType).map(n => [n, n]), a.cardType)}</select></label>
     <label>Últimos 4 dígitos<input name="last4" inputmode="numeric" maxlength="4" pattern="[0-9]*" value="${esc(a.last4 || '')}"></label>
     <label>Línea de crédito<input name="limit" type="number" inputmode="decimal" step="0.01" value="${esc(a.limit || '')}" placeholder="0.00"><span class="hint">Tu límite autorizado</span></label>
     <label>Deuda actual al registrarla<input name="initial" type="number" step="0.01" value="${esc(a.initial || '')}" placeholder="0.00"><span class="hint">Lo que debes hoy según tu banco</span></label>
@@ -958,7 +1006,7 @@ function accForm(a = {}, credit) {
     </div></details>
     <div class="full"><span class="small mute" style="font-weight:700">Color</span><div class="sw" style="margin-top:6px">${colors.map(c => `<button type="button" class="${a.color === c ? 'on' : ''}" data-col="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</div><input type="hidden" name="color" value="${esc(a.color)}"></div>
   </form>` : `<form class="f" id="af" onsubmit="return false">
-    <label>Tipo<select name="type">${opts([['efectivo', 'Efectivo'], ['debito', 'Tarjeta de débito / cuenta']], a.type)}</select></label>
+    <label>Tipo<select name="type">${opts([['efectivo', 'Efectivo'], ['debito', 'Tarjeta de débito'], ['cuenta', 'Cuenta bancaria o de ahorro (sin tarjeta)']], a.type)}</select></label>
     <label>Nombre<input name="name" value="${esc(a.name || '')}" placeholder="Ej. Cartera, Nómina Santander" maxlength="40"></label>
     <label>Banco<input name="bank" list="dl-banks" autocomplete="off" value="${esc(a.bank || '')}" maxlength="30"></label><datalist id="dl-banks">${banks().map(b => `<option value="${esc(b.name)}">`).join('')}</datalist>
     <label>Últimos 4 dígitos<input name="last4" inputmode="numeric" maxlength="4" value="${esc(a.last4 || '')}"></label>
@@ -1041,7 +1089,7 @@ function recForm(r = {}) {
    <label>Día de pago<select name="d1">${dayOpts((r.days || [])[0] || 15)}</select></label>
    <label>Segundo día (quincenal)<select name="d2">${dayOpts((r.days || [])[1] || '', 'No, solo una vez al mes')}</select></label>
    <label>¿A qué cuenta llega?<select name="acct">${opts(liquid.map(a => [a.id, a.name]), r.acct, liquid.length ? '' : 'Primero agrega una cuenta')}</select></label>
-   <label>Categoría<select name="cat">${opts(INCATS.map(c => [c.id, c.name]), r.cat)}</select></label>
+   <label>Categoría<select name="cat">${opts(incats().map(c => [c.id, c.name]), r.cat)}</select></label>
    <label class="full chk"><input type="checkbox" name="auto" ${r.auto !== false ? 'checked' : ''}><span>Registrarlo solo cuando llegue el día<small>Si cambia el monto un mes, edita ese movimiento en Movimientos.</small></span></label>
   </form>`;
   const foot = (r.id ? `<button class="btn d" id="delb">Eliminar</button><span class="sp"></span>` : '') + `<button class="btn" data-close="1">Cancelar</button><button class="btn p" id="saveb">Guardar</button>`;
@@ -1151,7 +1199,7 @@ function banksForm(openId) {
     const shown = list.map((b, i) => [b, i]).filter(([b]) => !q || b.name.toLowerCase().includes(q) || b.cards.some(c => c.name.toLowerCase().includes(q)));
     $('#bkl', dlg).innerHTML = shown.map(([b, i]) => `<div class="card" style="padding:10px 12px;margin-bottom:8px">
       <div style="display:flex;gap:8px;align-items:center"><button type="button" class="x" data-tg="${i}" aria-label="Ver tarjetas" style="font-size:16px">${open === b.id ? '▾' : '▸'}</button><input value="${esc(b.name)}" data-b="${i}" data-f="name" maxlength="30" style="flex:1;${inp};font-weight:700" aria-label="Banco"><span class="chip">${b.cards.length}</span><button type="button" class="x" data-rmb="${i}" aria-label="Quitar banco">×</button></div>
-      ${open === b.id ? `<div style="margin-top:10px;display:grid;gap:8px">${b.cards.map((c, j) => `<div class="bkrow"><input value="${esc(c.name)}" data-b="${i}" data-c="${j}" data-f="name" maxlength="40" style="${inp}" aria-label="Tarjeta"><select data-b="${i}" data-c="${j}" data-f="level" style="${inp}" aria-label="Tipo">${opts(CARD_TYPES.map(n => [n, n]), c.level)}</select><select data-b="${i}" data-c="${j}" data-f="network" style="${inp}" aria-label="Red">${opts([['', 'Red'], ...NETWORKS.map(n => [n, n])], c.network)}</select><button type="button" class="x" data-rmc="${i}:${j}" aria-label="Quitar tarjeta">×</button></div>`).join('') || '<div class="small mute">Sin tarjetas.</div>'}<button type="button" class="btn sm" data-addc="${i}" style="justify-self:start">+ Tipo de tarjeta</button></div>` : ''}
+      ${open === b.id ? `<div style="margin-top:10px;display:grid;gap:8px">${b.cards.map((c, j) => `<div class="bkrow"><input value="${esc(c.name)}" data-b="${i}" data-c="${j}" data-f="name" maxlength="40" style="${inp}" aria-label="Tarjeta"><select data-b="${i}" data-c="${j}" data-f="level" style="${inp}" aria-label="Tipo">${opts(withCur(cardTypes(), c.level).map(n => [n, n]), c.level)}</select><select data-b="${i}" data-c="${j}" data-f="network" style="${inp}" aria-label="Red">${opts([['', 'Red'], ...withCur(networks(), c.network).map(n => [n, n])], c.network)}</select><button type="button" class="x" data-rmc="${i}:${j}" aria-label="Quitar tarjeta">×</button></div>`).join('') || '<div class="small mute">Sin tarjetas.</div>'}<button type="button" class="btn sm" data-addc="${i}" style="justify-self:start">+ Tipo de tarjeta</button></div>` : ''}
     </div>`).join('') || '<div class="empty">Sin resultados.</div>';
   };
   modal('Bancos y tarjetas', `<p class="small mute" style="margin-top:0">Catálogo que aparece como sugerencia al dar de alta una tarjeta. Viene precargado con los bancos y tarjetas más comunes de México; puedes editarlo, quitar o agregar.</p>
@@ -1176,16 +1224,42 @@ function banksForm(openId) {
     };
   });
 }
-function catsForm() {
-  let list = cats().map(c => ({ ...c }));
-  const draw = dlg => { $('#catl', dlg).innerHTML = list.map((c, i) => `<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="color" value="${esc(c.color)}" data-i="${i}" data-f="color" style="width:44px;height:44px;border:0;background:none;padding:0;flex:none" aria-label="Color"><input value="${esc(c.name)}" data-i="${i}" data-f="name" maxlength="30" style="flex:1;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 12px;font-size:16px" aria-label="Nombre"><button type="button" class="x" data-rm="${i}" aria-label="Quitar">×</button></div>`).join(''); };
-  modal('Categorías', '<div id="catl"></div><button type="button" class="btn" id="catadd">+ Categoría</button>', '<button class="btn" id="catreset">Restablecer</button><span class="sp"></span><button class="btn" data-close="1">Cancelar</button><button class="btn p" id="saveb">Guardar</button>', dlg => {
+const inpS = 'flex:1;min-width:0;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 12px;font-size:16px';
+function catsForm(kind = 'cats') {
+  const inc = kind === 'incats', defs = inc ? INCATS : CATS;
+  let list = (inc ? incats() : cats()).map(c => ({ ...c }));
+  const used = id => S.txs.filter(t => t.cat === id).length + S.bills.filter(b => b.cat === id).length + S.budgets.filter(b => b.cat === id).length + S.recs.filter(r => r.cat === id).length;
+  const draw = dlg => { $('#catl', dlg).innerHTML = list.map((c, i) => { const u = used(c.id); return `<div class="catrow"><input type="color" value="${esc(c.color)}" data-i="${i}" data-f="color" aria-label="Color"><input value="${esc(c.name)}" data-i="${i}" data-f="name" maxlength="30" style="${inpS}" placeholder="Nombre" aria-label="Nombre">${u ? `<span class="chip">${u} en uso</span>` : ''}<button type="button" class="x" data-rm="${i}" aria-label="Quitar">×</button></div>`; }).join('') || '<div class="empty">Sin categorías.</div>'; };
+  modal(inc ? 'Categorías de ingreso' : 'Categorías de gasto', `<p class="help">${inc ? 'Se usan al registrar un ingreso y en tus ingresos fijos.' : 'Se usan al registrar gastos, en presupuestos y en reportes.'} Cambia el nombre o el color, agrega nuevas o quita las que no uses. Si quitas una que está en uso, esos registros quedan como “Sin categoría”.</p><div id="catl"></div><button type="button" class="btn" id="catadd">+ Categoría</button>`, '<button class="btn" id="catreset">Restablecer</button><span class="sp"></span><button class="btn" data-close="1">Cancelar</button><button class="btn p" id="saveb">Guardar</button>', dlg => {
     draw(dlg);
     dlg.addEventListener('input', ev => { const i = ev.target.dataset.i; if (i != null) list[i][ev.target.dataset.f] = ev.target.value; });
-    dlg.addEventListener('click', ev => { const r = ev.target.dataset.rm; if (r != null) { list.splice(+r, 1); draw(dlg); } });
-    $('#catadd', dlg).onclick = () => { list.push({ id: 'c' + uid(), name: 'Nueva', color: '#6c757d' }); draw(dlg); };
-    $('#catreset', dlg).onclick = () => { list = CATS.map(c => ({ ...c })); draw(dlg); };
-    $('#saveb', dlg).onclick = () => { S.settings.cats = list.filter(c => c.name.trim()); closeModal(); saveSettings(); toast('Categorías guardadas'); };
+    dlg.addEventListener('click', ev => { const r = ev.target.closest('[data-rm]')?.dataset.rm; if (r == null) return; const c = list[+r], u = used(c.id); list.splice(+r, 1); draw(dlg); if (u) toast(`${c.name}: ${u} registros quedarán como “Sin categoría” al guardar`); });
+    $('#catadd', dlg).onclick = () => { list.push({ id: (inc ? 'in_c' : 'c') + uid(), name: '', color: '#6c757d', ...(inc ? { income: true } : {}) }); draw(dlg); const ins = $$('#catl input[data-f=name]', dlg); ins[ins.length - 1]?.focus(); };
+    $('#catreset', dlg).onclick = () => { list = defs.map(c => ({ ...c })); draw(dlg); toast('Lista restablecida; toca Guardar para conservarla'); };
+    $('#saveb', dlg).onclick = () => { const clean = list.filter(c => c.name.trim()).map(c => ({ ...c, name: c.name.trim() })); if (!clean.length) return toast('Deja al menos una categoría'); S.settings[kind] = clean; closeModal(); saveSettings(); toast('Categorías guardadas'); };
+  });
+}
+function listForm(key) {
+  const cfg = { cardTypes: ['Tipos de tarjeta', CARD_TYPES, 'cardType', 'level', 'Clásica, Oro, Platino… Aparecen al dar de alta una tarjeta de crédito y en el catálogo de bancos.'], networks: ['Redes de tarjeta', NETWORKS, 'network', 'network', 'Visa, Mastercard… Aparecen al dar de alta una tarjeta de crédito y en el catálogo de bancos.'] }[key];
+  if (!cfg) return; const [title, defs, accF, bankF, help] = cfg;
+  let list = (S.settings[key] || defs).map(n => ({ n, o: n }));
+  const used = n => S.accounts.filter(a => a[accF] === n).length;
+  const draw = dlg => { $('#lfl', dlg).innerHTML = list.map((x, i) => { const u = x.o ? used(x.o) : 0; return `<div class="catrow"><input value="${esc(x.n)}" data-i="${i}" maxlength="30" style="${inpS}" placeholder="Nombre" aria-label="Nombre">${u ? `<span class="chip">${u} en uso</span>` : ''}<button type="button" class="x" data-rm="${i}" aria-label="Quitar">×</button></div>`; }).join('') || '<div class="empty">Lista vacía.</div>'; };
+  modal(title, `<p class="help">${help} Si cambias un nombre, también se cambia en tus tarjetas.</p><div id="lfl"></div><button type="button" class="btn" id="lfadd">+ Agregar</button>`, '<button class="btn" id="lfreset">Restablecer</button><span class="sp"></span><button class="btn" data-close="1">Cancelar</button><button class="btn p" id="saveb">Guardar</button>', dlg => {
+    draw(dlg);
+    dlg.addEventListener('input', ev => { const i = ev.target.dataset.i; if (i != null) list[i].n = ev.target.value; });
+    dlg.addEventListener('click', ev => { const r = ev.target.closest('[data-rm]')?.dataset.rm; if (r != null) { list.splice(+r, 1); draw(dlg); } });
+    $('#lfadd', dlg).onclick = () => { list.push({ n: '', o: '' }); draw(dlg); const ins = $$('#lfl input', dlg); ins[ins.length - 1]?.focus(); };
+    $('#lfreset', dlg).onclick = () => { list = defs.map(n => ({ n, o: n })); draw(dlg); toast('Lista restablecida; toca Guardar para conservarla'); };
+    $('#saveb', dlg).onclick = () => {
+      const clean = [...new Set(list.map(x => x.n.trim()).filter(Boolean))]; if (!clean.length) return toast('Deja al menos un elemento');
+      const ren = list.filter(x => x.o && x.n.trim() && x.n.trim() !== x.o);
+      for (const { n, o } of ren) {
+        for (const a of S.accounts) if (a[accF] === o) { a[accF] = n.trim(); remote('accounts__' + a.id, { kind: 'accounts', item: a }); }
+        if (S.settings.banks) for (const b of S.settings.banks) for (const c of b.cards) if (c[bankF] === o) c[bankF] = n.trim();
+      }
+      S.settings[key] = clean; closeModal(); saveSettings(); toast(title + ' guardado');
+    };
   });
 }
 
@@ -1678,8 +1752,8 @@ function pwForm(v = {}) {
 }
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
-const APP_VERSION = '1.9.4';
-const NOVEDADES = ['Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const APP_VERSION = '1.10.0';
+const NOVEDADES = ['Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
@@ -1708,7 +1782,7 @@ async function notifyDue(force) {
   if (!due.length) return;
   const body = VA.sec || S.settings.hideAmounts ? (due.length === 1 ? 'Tienes 1 pago o tarea próxima. Abre la app para verla.' : 'Tienes ' + due.length + ' pagos o tareas próximas. Abre la app para verlas.') : due.slice(0, 4).map(a => a.title + ' • ' + whenTxt(a.date)).join('\n');
   try {
-    const opts = { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'mis-gastos-avisos' };
+    const opts = { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'mis-gastos-avisos', data: { url: './' + (due.length === 1 ? due[0].href : '#inicio') } };
     if (swReg && swReg.showNotification) await swReg.showNotification('Mis Gastos: avisos', opts); else new Notification('Mis Gastos: avisos', opts);
     localStorage.setItem(k, '1');
   } catch (e) {}
@@ -1825,7 +1899,7 @@ document.addEventListener('click', e => {
   const a = el.dataset.act, id = el.dataset.id, v = el.dataset.v;
   switch (a) {
     case 'new-tx': return txForm();
-    case 'new-acc': return accForm(el.dataset.accty === 'debito' ? { type: 'debito' } : {}, false);
+    case 'new-acc': return accForm(['debito', 'cuenta', 'efectivo'].includes(el.dataset.accty) ? { type: el.dataset.accty } : {}, false);
     case 'new-card': return accForm({}, true);
     case 'edit-acc': return accForm(acc(id));
     case 'pay-card': { const c = acc(id), ci = cardInfo(c); return txForm({}, { type: 'pago', to: id, amount: ci.pngi > 0 ? ci.pngi.toFixed(2) : '' }); }
@@ -1855,7 +1929,9 @@ document.addEventListener('click', e => {
     case 'theme': S.settings.theme = v; return saveSettings();
     case 'set': { const k = el.dataset.k; S.settings[k] = v === 'true' ? true : v === 'false' ? false : /^\d+$/.test(v) ? Number(v) : v; return saveSettings(); }
     case 'alertday': { const n = Number(v), l = new Set(S.settings.alertDays || []); l.has(n) ? l.delete(n) : l.add(n); S.settings.alertDays = [...l].sort((x, y) => y - x); return saveSettings(); }
-    case 'cats': return catsForm();
+    case 'cats': return catsForm(el.dataset.k || 'cats');
+    case 'catlist': return listForm(el.dataset.k);
+    case 'tab': { UIT[el.dataset.k] = v; try { localStorage.setItem('cg-tabs', JSON.stringify(UIT)); } catch (e) { } render(); const tb = $('#main .tabbar'); if (tb && tb.getBoundingClientRect().top < 0) tb.scrollIntoView({ block: 'start' }); return; }
     case 'hideguide': S.settings.hideGuide = true; saveSettings(); return toast('Puedes volver a verla en Configuración');
     case 'banks': return banksForm();
     case 'demo': closeModal(); return loadDemo();
