@@ -549,7 +549,7 @@ function ccVisual(c) {
 }
 V.tarjetas = () => {
   const cs = S.accounts.filter(isCredit), im = installments().active.length;
-  const TT = cs.length > 1 || im ? [['todas', 'Todas', cs.length], ...cs.map(c => [c.id, c.name]), ...(im ? [['mens', 'Mensualidades', im]] : [])] : null, tt = TT ? tabOf('tarjetas', TT) : 'todas';
+  const TT = cs.length ? [['todas', 'Todas', cs.length], ...cs.map(c => [c.id, c.name]), ['mens', 'Mensualidades', im]] : null, tt = TT ? tabOf('tarjetas', TT) : 'todas';
   return `<div class="ph"><h2>Tarjetas de crédito</h2><div class="btns"><a class="btn" href="#guia">Cómo funcionan</a><button class="btn p" data-act="new-card">+ Tarjeta</button></div></div>
   <p class="help">Da de alta cada tarjeta de crédito con su día de corte y su día límite de pago; la app te avisa antes de cada fecha. Cuando registres un gasto con “Tarjeta de crédito” se suma a su deuda; cuando le pagues usa “Registrar pago”. Aquí ves cuánto pagar para no generar intereses, el mínimo y la fecha límite.</p>
   ${TT ? tabBar('tarjetas', TT, tt) : ''}
@@ -575,7 +575,7 @@ V.tarjetas = () => {
         ${ci.exig > ci.minimo && c.rate ? `<span>Si solo pagas el mínimo, pagarías aprox. <b class="neg">${money(ci.interestIfMin)}</b> de intereses con IVA el próximo mes.</span>` : ''}
       </div></div></div></div>`;
   }).join('') : `<div class="card empty"><b>No tienes tarjetas registradas</b>Agrega una tarjeta con su día de corte y su día límite de pago para que la app te avise.<br><button class="btn p" style="margin-top:12px" data-act="new-card">Agregar tarjeta de crédito</button></div>`}
-  ${tt === 'todas' || tt === 'mens' ? installmentsCard() : ''}`;
+  ${tt === 'mens' ? installmentsCard() : tt === 'todas' ? (im ? installmentsCard() : '') : installmentsCard(tt)}`;
 };
 
 function installments() {
@@ -592,11 +592,13 @@ function installments() {
   }
   return { months, cards: S.accounts.filter(a => cardsUsed.has(a.id)), active };
 }
-function installmentsCard() {
-  const { months, cards, active } = installments(); const keys = Object.keys(months).sort().slice(0, 12);
-  if (!keys.length) return '';
+function installmentsCard(only) {
+  let { months, cards, active } = installments();
+  if (only) { cards = cards.filter(c => c.id === only); active = active.filter(x => x.c.id === only); months = Object.fromEntries(Object.entries(months).filter(([, v]) => v[only]).map(([k, v]) => [k, { [only]: v[only] }])); }
+  const keys = Object.keys(months).sort().slice(0, 12);
+  if (!keys.length) return `<div class="card sect"><h3>Mensualidades por venir${only ? ' de ' + esc(acc(only)?.name || '') : ''}</h3><p class="help">Aquí verás cuánto te van a cobrar cada mes por compras a meses sin intereses o a plazos fijos${only ? ' en esta tarjeta' : ', separado por tarjeta'}. Para que aparezcan, registra un gasto con <b>Crédito (TDC)</b> y en “Forma de compra” elige <b>Meses sin intereses</b> o <b>Plazos fijos</b>.</p><div class="empty"><b>Sin mensualidades por ahora</b>No tienes compras a meses activas${only ? ' en esta tarjeta' : ''}.</div><div class="btns" style="justify-content:center"><button class="btn p" data-act="new-msi" data-id="${esc(only || (S.accounts.find(isCredit) || {}).id || '')}">+ Registrar compra a meses</button></div></div>`;
   const max = Math.max(...keys.map(k => Object.values(months[k]).reduce((a, b) => a + b, 0)));
-  return `<div class="card sect"><h3>Mensualidades por venir</h3>
+  return `<div class="card sect"><h3>Mensualidades por venir${only ? ' de ' + esc(acc(only)?.name || '') : ''}</h3>
    <p class="help">Lo que te van a cobrar cada mes por compras a meses sin intereses y a plazos fijos, en cada tarjeta. Úsalo para no juntar demasiadas mensualidades en el mismo mes.</p>
    <div class="tblw"><table class="tbl"><thead><tr><th>Corte de</th>${cards.map(c => `<th>${esc(c.name)}</th>`).join('')}<th>Total</th></tr></thead><tbody>
    ${keys.map(k => { const tot = Object.values(months[k]).reduce((a, b) => a + b, 0); return `<tr><td>${MESES[+k.slice(5) - 1].slice(0, 3)} ${k.slice(0, 4)}</td>${cards.map(c => `<td class="num">${months[k][c.id] ? money(months[k][c.id]) : '—'}</td>`).join('')}<td class="num"><b>${money(tot)}</b><div class="bar" style="margin-top:3px;height:5px"><i class="${tot / max > .8 ? 'warn' : 'ok'}" style="width:${(tot / max * 100).toFixed(1)}%"></i></div></td></tr>`; }).join('')}
@@ -1771,8 +1773,8 @@ function pwForm(v = {}) {
 }
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
-const APP_VERSION = '1.11.0';
-const NOVEDADES = ['Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const APP_VERSION = '1.11.1';
+const NOVEDADES = ['Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
@@ -1918,6 +1920,7 @@ document.addEventListener('click', e => {
   const a = el.dataset.act, id = el.dataset.id, v = el.dataset.v;
   switch (a) {
     case 'new-tx': return txForm();
+    case 'new-msi': return txForm({}, { type: 'gasto', from: id || undefined, msi: 12 });
     case 'new-acc': return accForm(['debito', 'cuenta', 'efectivo'].includes(el.dataset.accty) ? { type: el.dataset.accty } : {}, false);
     case 'new-card': return accForm({}, true);
     case 'edit-acc': return accForm(acc(id));
