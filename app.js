@@ -418,7 +418,7 @@ function txRow(t) {
   let title = t.desc || c.name, sub = '', amt = Number(t.amount), cls = 'neg', sign = -1, col = c.color, lbl = (c.name || '?').slice(0, 2);
   if (t.type === 'ingreso') { cls = 'pos'; sign = 1; sub = (methodOf(t) === 'efectivo' ? 'Efectivo • ' : 'Depósito • ') + (b ? b.name : ''); }
   else if (t.type === 'pago') { title = t.desc || 'Pago a ' + (b ? b.name : 'tarjeta'); sub = (a ? a.name : '') + ' → ' + (b ? b.name : ''); cls = ''; sign = 0; col = 'var(--pri)'; lbl = 'Pg'; }
-  else if (t.type === 'transfer') { title = t.desc || 'Transferencia'; sub = (a ? a.name : '') + ' → ' + (b ? b.name : ''); cls = ''; sign = 0; col = '#6c757d'; lbl = '⇄'; }
+  else if (t.type === 'transfer') { title = t.desc || (t.kind === 'retiro' ? 'Retiro de efectivo' : 'Transferencia'); sub = (a ? a.name : '') + ' → ' + (b ? b.name : ''); cls = ''; sign = 0; col = '#6c757d'; lbl = '⇄'; }
   else if (t.type === 'abono') { const bl = S.bills.find(x => x.id === t.billId); title = t.desc || 'Abono • ' + (bl ? bl.name : ''); sub = a ? a.name : ''; }
   else sub = (MSHORT[methodOf(t)] ? MSHORT[methodOf(t)] + ' • ' : '') + (a ? a.name : '') + (t.msi > 1 ? ' • ' + planTxt(t) : '');
   if (t.photo) sub += ' • con ticket'; if (t.autoKey) sub += ' • automático';
@@ -529,7 +529,7 @@ V.inicio = () => {
 let txFilter = { q: '', type: '', acc: '', month: '' };
 V.movimientos = () => {
   const months = [...new Set(S.txs.map(t => t.date.slice(0, 7)))].sort().reverse();
-  const list = S.txs.filter(t => (!txFilter.type || t.type === txFilter.type) && (!txFilter.acc || t.from === txFilter.acc || t.to === txFilter.acc) && (!txFilter.month || t.date.startsWith(txFilter.month)) && (!txFilter.q || (t.desc + ' ' + catById(t.cat).name).toLowerCase().includes(txFilter.q.toLowerCase())))
+  const list = S.txs.filter(t => (!txFilter.type || (txFilter.type === 'retiro' ? t.kind === 'retiro' : t.type === txFilter.type)) && (!txFilter.acc || t.from === txFilter.acc || t.to === txFilter.acc) && (!txFilter.month || t.date.startsWith(txFilter.month)) && (!txFilter.q || (t.desc + ' ' + catById(t.cat).name).toLowerCase().includes(txFilter.q.toLowerCase())))
     .sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0));
   let groups = '', cur = '';
   for (const t of list) { const k = t.date.slice(0, 7); if (k !== cur) { cur = k; const [y, m] = k.split('-'); groups += (groups ? '</div>' : '') + `<h3 style="margin:16px 0 6px;font-size:15px;text-transform:capitalize" class="mute">${MESES[+m - 1]} ${y}</h3><div class="card" style="padding:4px 16px">`; } groups += txRow(t); }
@@ -537,7 +537,7 @@ V.movimientos = () => {
   return `<div class="ph"><h2>Movimientos</h2><button class="btn p" data-act="new-tx">+ Nuevo</button></div>
   <p class="help">Aquí queda todo lo que registras: gastos, ingresos, pagos a tarjetas, abonos y transferencias. Toca uno para corregirlo o borrarlo. Usa los filtros para buscar por cuenta, tipo o mes.</p>
   <div class="filters"><input type="search" id="fq" placeholder="Buscar descripción o categoría" value="${esc(txFilter.q)}" aria-label="Buscar">
-  <select id="ft" aria-label="Tipo"><option value="">Todos los tipos</option>${[['gasto', 'Gastos'], ['ingreso', 'Ingresos'], ['pago', 'Pagos de tarjeta'], ['abono', 'Abonos'], ['transfer', 'Transferencias']].map(([v, n]) => `<option value="${v}" ${txFilter.type === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+  <select id="ft" aria-label="Tipo"><option value="">Todos los tipos</option>${[['gasto', 'Gastos'], ['ingreso', 'Ingresos'], ['pago', 'Pagos de tarjeta'], ['abono', 'Abonos'], ['retiro', 'Retiros de efectivo'], ['transfer', 'Transferencias']].map(([v, n]) => `<option value="${v}" ${txFilter.type === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
   <select id="fa" aria-label="Cuenta"><option value="">Todas las cuentas</option>${S.accounts.map(a => `<option value="${esc(a.id)}" ${txFilter.acc === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
   <select id="fm" aria-label="Mes"><option value="">Todos los meses</option>${months.map(m => `<option value="${m}" ${txFilter.month === m ? 'selected' : ''}>${MESES[+m.slice(5) - 1]} ${m.slice(0, 4)}</option>`).join('')}</select></div>
   ${groups || '<div class="card empty"><b>No hay movimientos</b>Registra un gasto, ingreso, pago o abono con el botón “Nuevo”.</div>'}`;
@@ -611,7 +611,8 @@ V.cuentas = () => {
   const sec = ([k, , title, f]) => {
     const l = S.accounts.filter(f); if (!l.length && ct === 'todas') return '';
     const tot = l.reduce((x, a) => x + (isCredit(a) ? -balance(a) : balance(a)), 0);
-    const add = k === 'credito' ? '<button class="btn sm" data-act="new-card">+ Tarjeta</button>' : `<button class="btn sm" data-act="new-acc" data-accty="${k}">+ ${k === 'efectivo' ? 'Efectivo' : k === 'cuenta' ? 'Cuenta' : 'Débito'}</button>`;
+    const wd = (k === 'debito' || k === 'cuenta') && l.length ? `<button class="btn sm" data-act="retiro" data-id="${esc(l[0].id)}">Retirar efectivo</button>` : '';
+    const add = wd + (k === 'credito' ? '<button class="btn sm" data-act="new-card">+ Tarjeta</button>' : `<button class="btn sm" data-act="new-acc" data-accty="${k}">+ ${k === 'efectivo' ? 'Efectivo' : k === 'cuenta' ? 'Cuenta' : 'Débito'}</button>`);
     return `<div class="card sect"><h3>${title} <span class="num ${tot < 0 ? 'neg' : ''}" style="font-size:15px">${money(tot)}</span></h3>${l.length ? l.map(row).join('') : `<div class="empty">Nada aquí todavía.</div>`}<div class="btns" style="margin-top:10px">${add}</div></div>`;
   };
   const body = G.filter(g => ct === 'todas' || ct === g[0]).map(sec).join('');
@@ -733,7 +734,7 @@ function repData() {
   const byAcc = {}; for (const t of txs) if ((t.type === 'gasto' || t.type === 'abono') && t.from) byAcc[t.from] = (byAcc[t.from] || 0) + +t.amount;
   return { from, to, label, txs, inc, out, pay, byCat: spentByCat(from, to), byAcc: Object.entries(byAcc).sort((a, b) => b[1] - a[1]) };
 }
-const typeName = t => ({ gasto: 'Gasto', ingreso: 'Ingreso', pago: 'Pago de tarjeta', transfer: 'Transferencia', abono: 'Abono' }[t] || t);
+const typeName = t => ({ gasto: 'Gasto', ingreso: 'Ingreso', pago: 'Pago de tarjeta', transfer: 'Transferencia', abono: 'Abono', retiro: 'Retiro de efectivo' }[t] || t);
 V.reportes = () => {
   const r = repData();
   return `<div class="ph"><h2>Reportes</h2><div class="btns"><button class="btn p" data-act="pdf">Descargar PDF</button><button class="btn p" data-act="xlsx">Descargar Excel</button></div></div>
@@ -744,7 +745,7 @@ V.reportes = () => {
   <div class="kv"><div><span>Ingresos</span><b class="pos">${money(r.inc)}</b></div><div><span>Gastos</span><b class="neg">${money(r.out)}</b></div><div><span>Balance</span><b>${money(r.inc - r.out, true)}</b></div><div><span>Pagos a tarjetas</span><b>${money(r.pay)}</b></div><div><span>Movimientos</span><b>${r.txs.length}</b></div></div>
   <div class="grid sect"><div class="card"><h3>Gastos por categoría</h3>${catBars(r.byCat, r.out)}</div>
   <div class="card"><h3>Gastos por cuenta o tarjeta</h3>${r.byAcc.length ? r.byAcc.map(([id, v]) => `<div class="row"><div class="mid"><div class="t">${esc(acc(id)?.name || '—')}</div></div><b class="num">${money(v)}</b></div>`).join('') : '<div class="empty">Sin gastos.</div>'}</div></div>
-  <div class="card sect"><h3>Detalle</h3>${r.txs.length ? `<table class="stack"><thead><tr><th>Fecha</th><th>Tipo</th><th>Descripción</th><th>Categoría</th><th>Forma de pago</th><th class="r">Monto</th></tr></thead><tbody>${r.txs.map(t => `<tr><td class="num">${fdateS(t.date)}</td><td>${typeName(t.type)}</td><td>${esc(t.desc || '')}</td><td>${esc(t.cat ? catById(t.cat).name : '')}</td><td>${esc([METHODS[methodOf(t)] && t.type !== 'transfer' ? METHODS[methodOf(t)] : '', acc(t.from)?.name || acc(t.to)?.name || ''].filter(Boolean).join(' • '))}</td><td class="r num">${money(t.amount)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Sin movimientos en el periodo.</div>'}</div>`;
+  <div class="card sect"><h3>Detalle</h3>${r.txs.length ? `<table class="stack"><thead><tr><th>Fecha</th><th>Tipo</th><th>Descripción</th><th>Categoría</th><th>Forma de pago</th><th class="r">Monto</th></tr></thead><tbody>${r.txs.map(t => `<tr><td class="num">${fdateS(t.date)}</td><td>${typeName(t.kind === 'retiro' ? 'retiro' : t.type)}</td><td>${esc(t.desc || '')}</td><td>${esc(t.cat ? catById(t.cat).name : '')}</td><td>${esc([METHODS[methodOf(t)] && t.type !== 'transfer' ? METHODS[methodOf(t)] : '', acc(t.from)?.name || acc(t.to)?.name || ''].filter(Boolean).join(' • '))}</td><td class="r num">${money(t.amount)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Sin movimientos en el periodo.</div>'}</div>`;
 };
 
 /* ---------- guía ---------- */
@@ -845,10 +846,15 @@ const TX_HELP = {
   ingreso: 'Dinero que recibiste: sueldo, ventas, reembolsos. Se suma al saldo de la cuenta o efectivo donde entró.',
   pago: 'Lo que le pagas a tu tarjeta de crédito. Baja su deuda y se descuenta de la cuenta con la que pagaste. No cuenta como gasto, porque tus compras ya se registraron al hacerlas.',
   abono: 'Un pago completo o parcial a un compromiso: renta, un servicio, un préstamo o algo que pagas a plazos. Cuenta como gasto y descuenta lo que falta por pagar.',
+  retiro: 'Sacar efectivo de tu cuenta o tarjeta de débito (cajero, ventanilla o tienda). Baja el saldo de la cuenta y sube tu efectivo; no cuenta como gasto. Si el cajero te cobró comisión, escríbela y se registra como gasto.',
   transfer: 'Mover dinero entre tus propias cuentas, por ejemplo retirar del cajero (de débito a efectivo). No es gasto ni ingreso.'
 };
 function txForm(t = {}, preset = {}) {
   t = { type: 'gasto', date: ymd(today()), ...preset, ...t };
+  if (t.kind === 'retiro' && t.type === 'transfer') t = { ...t, type: 'retiro' };
+  const feeTx = t.id ? S.txs.find(x => x.feeOf === t.id) : null;
+  const bankAccs = S.accounts.filter(a => a.type === 'debito' || a.type === 'cuenta').map(a => [a.id, a.name + (a.last4 ? ' •••• ' + a.last4 : '')]);
+  const cashAccs = S.accounts.filter(a => a.type === 'efectivo').map(a => [a.id, a.name]);
   if (!S.accounts.length) { modal('Primero agrega dónde está tu dinero', '<p>Para registrar gastos necesitas dar de alta al menos una forma de pago: tu efectivo, una cuenta o tarjeta de débito, o una tarjeta de crédito. Así la app sabe de dónde sale cada gasto y lleva el saldo de cada una.</p>', '<button class="btn" data-act="new-card">Tarjeta de crédito</button><button class="btn p" data-act="new-acc">Efectivo o débito</button>'); return; }
   const byType = ty => S.accounts.filter(a => ty === 'credito' ? isCredit(a) : ty === 'efectivo' ? a.type === 'efectivo' : (a.type === 'debito' || a.type === 'cuenta'));
   const liquid = S.accounts.filter(a => !isCredit(a)).map(a => [a.id, a.name]);
@@ -856,7 +862,7 @@ function txForm(t = {}, preset = {}) {
   const firstMethod = ty => ['efectivo', 'debito', 'credito'].find(m => (ty !== 'gasto' && m === 'credito') ? false : byType(m).length) || 'efectivo';
   let method = t.id || t.from || t.to ? (methodOf(t) || firstMethod(t.type)) : firstMethod(t.type);
   const recent = t.id ? [] : (() => { const seen = new Set(), out = []; for (const x of [...S.txs].filter(x => x.type === 'gasto').sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0))) { const k = (x.desc || x.cat) + '|' + x.from + '|' + x.amount; if (seen.has(k)) continue; seen.add(k); out.push(x); if (out.length >= 4) break; } return out; })();
-  const body = `${recent.length && t.type === 'gasto' ? `<div id="repw" style="margin-bottom:10px"><span class="small mute" style="font-weight:700">Repetir un gasto reciente</span><div class="repl">${recent.map(x => `<button type="button" class="repc" data-rep="${esc(x.id)}"><b>${esc(x.desc || catById(x.cat).name)}</b><span class="num">${money(x.amount)} • ${esc(MSHORT[methodOf(x)] || '')}</span></button>`).join('')}</div></div>` : ''}<div class="seg fill" id="ttype" style="margin-bottom:8px">${[['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['pago', 'Pago de tarjeta'], ['abono', 'Abono'], ['transfer', 'Transferir']].map(([v, n]) => `<button type="button" class="${t.type === v ? 'on' : ''}" data-v="${v}">${n}</button>`).join('')}</div>
+  const body = `${recent.length && t.type === 'gasto' ? `<div id="repw" style="margin-bottom:10px"><span class="small mute" style="font-weight:700">Repetir un gasto reciente</span><div class="repl">${recent.map(x => `<button type="button" class="repc" data-rep="${esc(x.id)}"><b>${esc(x.desc || catById(x.cat).name)}</b><span class="num">${money(x.amount)} • ${esc(MSHORT[methodOf(x)] || '')}</span></button>`).join('')}</div></div>` : ''}<div class="seg fill" id="ttype" style="margin-bottom:8px">${[['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['pago', 'Pago de tarjeta'], ['abono', 'Abono'], ['retiro', 'Retiro'], ['transfer', 'Transferir']].map(([v, n]) => `<button type="button" class="${t.type === v ? 'on' : ''}" data-v="${v}">${n}</button>`).join('')}</div>
   <p class="help" id="txhelp"></p>
   <form class="f" id="txf" onsubmit="return false"><input type="hidden" name="type" value="${esc(t.type)}"><input type="hidden" name="method" value="${esc(method)}">
    <label>Monto<input name="amount" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(t.amount || '')}" placeholder="0.00"></label>
@@ -864,6 +870,9 @@ function txForm(t = {}, preset = {}) {
    <div class="full" id="mwrap"><span class="small mute" style="font-weight:700" id="mlbl">¿Cómo pagaste?</span><div class="seg fill" id="tmeth" style="margin-top:4px"></div></div>
    <label class="full" id="acwrap"><span id="aclbl">Cuenta</span><select name="acct"></select><span class="hint" id="achint"></span></label>
    <div class="full" id="noacc" style="display:none"></div>
+   <label data-show="retiro">¿De qué cuenta retiras?<select name="rfrom">${bankAccs.length ? opts(bankAccs, t.from) : '<option value="">No tienes cuentas de débito</option>'}</select></label>
+   <label data-show="retiro">¿A qué efectivo?<select name="rto">${cashAccs.length ? opts(cashAccs, t.to) : '<option value="">Efectivo (se crea solo)</option>'}</select></label>
+   <label data-show="retiro" class="full">Comisión del cajero (opcional)<input name="fee" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(feeTx ? feeTx.amount : '')}" placeholder="0.00"><span class="hint">Si te cobraron, se registra como gasto en Intereses y comisiones</span></label>
    <label data-show="transfer">Desde<select name="tfrom">${opts(liquid, t.from)}</select></label>
    <label data-show="transfer">Hacia<select name="tto">${opts(liquid, t.to)}</select></label>
    <label data-show="pago" class="full">Tarjeta de crédito que pagas<select name="card">${opts(credits, t.type === 'pago' ? t.to : '')}</select></label>
@@ -885,7 +894,7 @@ function txForm(t = {}, preset = {}) {
   modal(t.id ? 'Editar movimiento' : 'Nuevo movimiento', body, foot, dlg => {
     const f = $('#txf', dlg);
     let acctSel = t.type === 'ingreso' ? t.to : t.from;
-    $$('[data-rep]', dlg).forEach(b => b.onclick = () => { const x = S.txs.find(y => y.id === b.dataset.rep); if (!x) return; const { id, ts, date, photo, autoKey, demo, ...rest } = x; txForm({ ...rest, date: ymd(today()) }); });
+    $$('[data-rep]', dlg).forEach(b => b.onclick = () => { const x = S.txs.find(y => y.id === b.dataset.rep); if (!x) return; const { id, ts, date, photo, autoKey, demo, feeOf, ...rest } = x; txForm({ ...rest, date: ymd(today()) }); });
     let photoNew; const phimg = $('#phimg', f), phdel = $('#phdel', f);
     const showPh = d => { phimg.hidden = !d; phdel.hidden = !d; if (d) phimg.src = d; else phimg.removeAttribute('src'); };
     if (t.id && t.photo) photoGet(t.id).then(d => { if (photoNew === undefined) showPh(d); });
@@ -914,7 +923,7 @@ function txForm(t = {}, preset = {}) {
       const ty = f.type.value;
       $('#txhelp', dlg).textContent = TX_HELP[ty];
       $$('[data-show]', f).forEach(l => l.style.display = l.dataset.show.split(' ').includes(ty) ? '' : 'none');
-      const ms = ty === 'transfer' ? [] : ty === 'ingreso' ? ['efectivo', 'transferencia'] : ty === 'gasto' ? ['efectivo', 'transferencia', 'debito', 'credito'] : ['efectivo', 'transferencia', 'debito'];
+      const ms = ty === 'transfer' || ty === 'retiro' ? [] : ty === 'ingreso' ? ['efectivo', 'transferencia'] : ty === 'gasto' ? ['efectivo', 'transferencia', 'debito', 'credito'] : ['efectivo', 'transferencia', 'debito'];
       if (ms.length && !ms.includes(method)) method = ms.includes('debito') && method === 'credito' ? 'debito' : ms[0];
       f.method.value = method;
       $('#mwrap', f).style.display = ms.length ? '' : 'none';
@@ -950,6 +959,11 @@ function txForm(t = {}, preset = {}) {
       const v = formData(f); const amount = Number(v.amount); if (!(amount > 0)) { toast('Escribe un monto mayor a cero'); return; }
       const n = { id: t.id || uid(), ts: t.ts || Date.now(), type: v.type, amount, date: v.date, desc: v.desc };
       if (v.type === 'transfer') { n.from = v.tfrom; n.to = v.tto; if (!n.from || n.from === n.to) { toast('Elige dos cuentas distintas'); return; } }
+      else if (v.type === 'retiro') {
+        if (!v.rfrom) { toast('Primero agrega tu cuenta o tarjeta de débito en Cuentas'); return; }
+        n.type = 'transfer'; n.kind = 'retiro'; n.from = v.rfrom; n.to = v.rto;
+        if (!n.to) { const c = { id: uid(), ts: Date.now(), type: 'efectivo', name: 'Efectivo', color: '#0f9d8a', initial: 0 }; put('accounts', c); n.to = c.id; }
+      }
       else {
         if (!v.acct) { toast('Primero agrega la cuenta o tarjeta con la que pagas'); return; }
         n.method = v.method;
@@ -968,9 +982,13 @@ function txForm(t = {}, preset = {}) {
       if (photoNew && phOK) { n.photo = true; photoPut(n.id, photoNew); }
       else if (t.photo && phOK && photoNew !== null) n.photo = true;
       else if (t.photo) photoDel(n.id);
-      closeModal(); put('txs', n); toast(t.id ? 'Movimiento actualizado' : 'Movimiento guardado');
+      closeModal(); put('txs', n);
+      const fee = n.kind === 'retiro' ? Math.round((Number(v.fee) || 0) * 100) / 100 : 0;
+      if (fee > 0) { const fc = (cats().find(c => c.id === 'interesesycomisiones') || cats().find(c => /comisi/i.test(c.name)) || cats().find(c => c.id === 'otros') || cats()[0] || {}).id; put('txs', { ...(feeTx || { id: uid(), ts: Date.now() + 1 }), type: 'gasto', amount: fee, date: n.date, from: n.from, method: 'debito', cat: fc, desc: 'Comisión por retiro de efectivo', feeOf: n.id }); }
+      else if (feeTx) del('txs', feeTx.id);
+      toast(t.id ? 'Movimiento actualizado' : n.kind === 'retiro' ? 'Retiro guardado' + (fee > 0 ? ' con su comisión' : '') : 'Movimiento guardado');
     };
-    if (t.id) $('#delb', dlg).onclick = () => { closeModal(); const old = del('txs', t.id); toast('Movimiento eliminado', () => put('txs', old)); };
+    if (t.id) $('#delb', dlg).onclick = () => { closeModal(); const old = del('txs', t.id); const oldF = feeTx ? del('txs', feeTx.id) : null; toast('Movimiento eliminado', () => { put('txs', old); if (oldF) put('txs', oldF); }); };
   });
 }
 
@@ -1296,7 +1314,7 @@ async function exportPDF() {
   if (cards.length) doc.autoTable({ startY: doc.lastAutoTable.finalY + 20, head: [['Tarjeta', 'Deuda', 'Disponible', 'Corte', 'Límite de pago', 'Sin intereses', 'Mínimo']], body: cards.map(c => { const ci = cardInfo(c); return [c.name, money(ci.debt), money(ci.avail), fdateS(ci.nc), fdateS(ci.showDue), money(ci.pngi), money(ci.minRest)]; }), headStyles: head, margin: { left: 40, right: 40 }, styles: { fontSize: 9 }, columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' } } });
   const liq = S.accounts.filter(a => !isCredit(a));
   if (liq.length) doc.autoTable({ startY: doc.lastAutoTable.finalY + 20, head: [['Cuenta', 'Tipo', 'Saldo']], body: liq.map(a => [a.name, a.type === 'efectivo' ? 'Efectivo' : 'Débito', money(balance(a))]), headStyles: head, margin: { left: 40, right: 40 }, styles: { fontSize: 10 }, columnStyles: { 2: { halign: 'right' } } });
-  doc.autoTable({ startY: doc.lastAutoTable.finalY + 20, head: [['Fecha', 'Tipo', 'Descripción', 'Categoría', 'Forma de pago', 'Monto']], body: r.txs.map(t => [fdate(t.date), typeName(t.type), t.desc || '', t.cat ? catById(t.cat).name : '', [t.type === 'transfer' ? '' : METHODS[methodOf(t)] || '', acc(t.from)?.name || acc(t.to)?.name || ''].filter(Boolean).join(' • '), money(t.amount)]), headStyles: head, margin: { left: 40, right: 40 }, styles: { fontSize: 8.5 }, columnStyles: { 5: { halign: 'right' } } });
+  doc.autoTable({ startY: doc.lastAutoTable.finalY + 20, head: [['Fecha', 'Tipo', 'Descripción', 'Categoría', 'Forma de pago', 'Monto']], body: r.txs.map(t => [fdate(t.date), typeName(t.kind === 'retiro' ? 'retiro' : t.type), t.desc || '', t.cat ? catById(t.cat).name : '', [t.type === 'transfer' ? '' : METHODS[methodOf(t)] || '', acc(t.from)?.name || acc(t.to)?.name || ''].filter(Boolean).join(' • '), money(t.amount)]), headStyles: head, margin: { left: 40, right: 40 }, styles: { fontSize: 8.5 }, columnStyles: { 5: { halign: 'right' } } });
   const n = doc.internal.getNumberOfPages();
   for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFontSize(8); doc.setTextColor(120); doc.text('Página ' + i + ' de ' + n, W - 40, doc.internal.pageSize.getHeight() - 20, { align: 'right' }); }
   EXPORTING = false;
@@ -1310,7 +1328,7 @@ async function exportXLSX() {
   const r = repData(), X = window.XLSX, wb = X.utils.book_new();
   const sheet = (rows, widths) => { const ws = X.utils.aoa_to_sheet(rows); ws['!cols'] = widths.map(w => ({ wch: w })); return ws; };
   X.utils.book_append_sheet(wb, sheet([['Reporte', r.label], ['Ingresos', r.inc], ['Gastos', r.out], ['Balance', r.inc - r.out], ['Pagos a tarjetas', r.pay], [], ['Categoría', 'Gasto', '%'], ...r.byCat.map(([id, v]) => [catById(id).name, v, r.out ? +(v / r.out * 100).toFixed(1) : 0])], [26, 16, 8]), 'Resumen');
-  X.utils.book_append_sheet(wb, sheet([['Fecha', 'Tipo', 'Descripción', 'Categoría', 'Forma de pago', 'Desde', 'Hacia', 'Plan de pago', 'Monto'], ...r.txs.map(t => [t.date, typeName(t.type), t.desc || '', t.cat ? catById(t.cat).name : '', t.type === 'transfer' ? '' : METHODS[methodOf(t)] || '', acc(t.from)?.name || '', acc(t.to)?.name || '', planTxt(t) || 'Contado', Number(t.amount)])], [12, 16, 32, 18, 18, 18, 18, 6, 14]), 'Movimientos');
+  X.utils.book_append_sheet(wb, sheet([['Fecha', 'Tipo', 'Descripción', 'Categoría', 'Forma de pago', 'Desde', 'Hacia', 'Plan de pago', 'Monto'], ...r.txs.map(t => [t.date, typeName(t.kind === 'retiro' ? 'retiro' : t.type), t.desc || '', t.cat ? catById(t.cat).name : '', t.type === 'transfer' ? '' : METHODS[methodOf(t)] || '', acc(t.from)?.name || '', acc(t.to)?.name || '', planTxt(t) || 'Contado', Number(t.amount)])], [12, 16, 32, 18, 18, 18, 18, 6, 14]), 'Movimientos');
   X.utils.book_append_sheet(wb, sheet([['Tarjeta', 'Banco', 'Tipo', 'Red', 'Línea', 'Deuda', 'Disponible', 'Día de corte', 'Próximo corte', 'Fecha límite', 'Saldo al corte', 'Pago sin intereses', 'Pago mínimo', 'Tasa anual %', 'CAT %', 'MSI pendientes'], ...S.accounts.filter(isCredit).map(c => { const ci = cardInfo(c); return [c.name, c.bank || '', c.cardType || '', c.network || '', ci.line, ci.debt, ci.avail, c.cutDay, ymd(ci.nc), ymd(ci.showDue), ci.exig, ci.pngi, ci.minRest, c.rate || '', c.cat || '', ci.msiPend]; })], [18, 12, 12, 12, 12, 12, 12, 10, 12, 12, 12, 14, 12, 10, 8, 12]), 'Tarjetas');
   X.utils.book_append_sheet(wb, sheet([['Cuenta', 'Tipo', 'Saldo'], ...S.accounts.filter(a => !isCredit(a)).map(a => [a.name, a.type === 'efectivo' ? 'Efectivo' : 'Débito', balance(a)])], [24, 12, 14]), 'Cuentas');
   X.utils.book_append_sheet(wb, sheet([['Compromiso', 'Tipo', 'Monto', 'Día / fecha límite', 'Abonado', 'Resta'], ...S.bills.map(b => [b.name, b.kind === 'deuda' ? 'A abonos' : 'Mensual', Number(b.amount), b.kind === 'deuda' ? b.due || '' : 'Día ' + b.day, b.kind === 'deuda' ? billAbonos(b) : billPaidIn(b, today().getFullYear(), today().getMonth()), b.kind === 'deuda' ? Math.max(0, b.amount - billAbonos(b)) : ''])], [24, 12, 12, 16, 12, 12]), 'Compromisos');
@@ -1361,6 +1379,7 @@ function loadDemo() {
     { id: 'dm-b2', kind: 'mensual', name: 'Internet', amount: 499, day: Math.min(28, t0.getDate() + 9), cat: 'servicios', demo: true },
     { id: 'dm-b3', kind: 'deuda', name: 'Préstamo de mi hermano', amount: 6000, due: D(15, 2), who: 'Luis', cat: 'otros', demo: true }
   ];
+  T.forEach(x => { if (x.desc === 'Retiro cajero') { x.kind = 'retiro'; x.desc = ''; } });
   T.push({ id: 'dm-ta', ts: 99, type: 'abono', amount: 1500, date: past(8), from: 'dm-deb', billId: 'dm-b3', cat: 'otros', desc: 'Abono préstamo', demo: true });
   const E = [
     { id: 'dm-e1', title: 'Declaración anual SAT', type: 'tarea', status: 'curso', start: past(3), end: ymd(addDays(t0, 6)), color: '#d50000', remind: 3, startedAt: Date.now() - 3 * 864e5, log: [{ at: Date.now() - 3 * 864e5, text: 'Inicio' }, { at: Date.now() - 864e5, text: 'Ya tengo las facturas' }], demo: true },
@@ -1752,8 +1771,8 @@ function pwForm(v = {}) {
 }
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
-const APP_VERSION = '1.10.0';
-const NOVEDADES = ['Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const APP_VERSION = '1.11.0';
+const NOVEDADES = ['Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
@@ -1914,7 +1933,7 @@ document.addEventListener('click', e => {
     case 'goal-edit': return goalForm(S.goals.find(g => g.id === id));
     case 'goal-add': return aporteForm(S.goals.find(g => g.id === id));
     case 'goal-out': return aporteForm(S.goals.find(g => g.id === id), true);
-    case 'rep-last': { const x = [...S.txs].filter(t => t.type === 'gasto').sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0))[0]; if (!x) return; const { id: _i, ts, date, photo, autoKey, demo, ...rest } = x; return txForm({ ...rest, date: ymd(today()) }); }
+    case 'rep-last': { const x = [...S.txs].filter(t => t.type === 'gasto').sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0))[0]; if (!x) return; const { id: _i, ts, date, photo, autoKey, demo, feeOf, ...rest } = x; return txForm({ ...rest, date: ymd(today()) }); }
     case 'backup-share': return shareBackup();
     case 'snap-restore': { const k = ($('#snapsel') || {}).value; if (!k) return toast('Aún no hay copias'); return snapRestore(k); }
     case 'edit-budget': return budgetForm(S.budgets.find(b => b.id === id));
@@ -1931,6 +1950,7 @@ document.addEventListener('click', e => {
     case 'alertday': { const n = Number(v), l = new Set(S.settings.alertDays || []); l.has(n) ? l.delete(n) : l.add(n); S.settings.alertDays = [...l].sort((x, y) => y - x); return saveSettings(); }
     case 'cats': return catsForm(el.dataset.k || 'cats');
     case 'catlist': return listForm(el.dataset.k);
+    case 'retiro': return txForm({}, { type: 'retiro', from: id });
     case 'tab': { UIT[el.dataset.k] = v; try { localStorage.setItem('cg-tabs', JSON.stringify(UIT)); } catch (e) { } render(); const tb = $('#main .tabbar'); if (tb && tb.getBoundingClientRect().top < 0) tb.scrollIntoView({ block: 'start' }); return; }
     case 'hideguide': S.settings.hideGuide = true; saveSettings(); return toast('Puedes volver a verla en Configuración');
     case 'banks': return banksForm();
