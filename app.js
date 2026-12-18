@@ -282,6 +282,18 @@ function dueFor(card, corte) {
   while (d.getDay() === 0 || d.getDay() === 6) d = addDays(d, 1); // si cae en inhábil, se recorre al siguiente día hábil
   return d;
 }
+const isDept = c => c.cardType === 'Departamental' || /departamental/i.test(c.product || '');
+function activeInst(card) {
+  const lc = lastCorte(card), out = [];
+  for (const t of S.txs) {
+    if (t.from !== card.id || !(Number(t.msi) > 1)) continue;
+    const qs = msiSchedule(card, t), left = qs.filter(q => q.date > lc);
+    if (!left.length) continue;
+    const paid = S.txs.some(x => x.type === 'pago' && x.instOf === t.id && parse(x.date) > lc);
+    out.push({ t, n: t.msi - left.length + 1, of: Number(t.msi), per: left[0].amount, paid });
+  }
+  return out;
+}
 function msiSchedule(card, t) {
   // primera mensualidad: primer corte en o después de la compra
   const pd = parse(t.date); let c = dayIn(pd.getFullYear(), pd.getMonth(), Number(card.cutDay) || 1);
@@ -604,7 +616,7 @@ function installmentsCard(only) {
    ${keys.map(k => { const tot = Object.values(months[k]).reduce((a, b) => a + b, 0); return `<tr><td>${MESES[+k.slice(5) - 1].slice(0, 3)} ${k.slice(0, 4)}</td>${cards.map(c => `<td class="num">${months[k][c.id] ? money(months[k][c.id]) : '—'}</td>`).join('')}<td class="num"><b>${money(tot)}</b><div class="bar" style="margin-top:3px;height:5px"><i class="${tot / max > .8 ? 'warn' : 'ok'}" style="width:${(tot / max * 100).toFixed(1)}%"></i></div></td></tr>`; }).join('')}
    </tbody></table></div>
    <h4 style="margin:14px 0 4px">Compras a meses activas</h4>
-   ${active.sort((a, b) => a.last - b.last).map(x => `<div class="row click" data-tx="${esc(x.t.id)}"><div class="mid"><div class="t">${esc(x.t.desc || catById(x.t.cat).name)}</div><div class="d">${esc(x.c.name)} • ${isFijo(x.t) ? 'Plazos fijos' : 'MSI'} • faltan ${x.left} de ${x.t.msi} • última ${fdateS(x.last)}</div></div><div class="amt num">${money(x.per)}<div class="small mute">resta ${money(x.rest)}</div></div></div>`).join('')}</div>`;
+   ${active.sort((a, b) => a.last - b.last).map(x => `<div class="row click" data-tx="${esc(x.t.id)}"><div class="mid"><div class="t">${esc(x.t.desc || catById(x.t.cat).name)}</div><div class="d">${esc(x.c.name)} • ${isFijo(x.t) ? 'Plazos fijos' : 'MSI'} • faltan ${x.left} de ${x.t.msi} • última ${fdateS(x.last)}</div></div><div style="display:grid;justify-items:end;gap:4px"><div class="amt num">${money(x.per)}<div class="small mute">resta ${money(x.rest)}</div></div>${S.txs.some(p => p.type === 'pago' && p.instOf === x.t.id && parse(p.date) > lastCorte(x.c)) ? '<span class="chip ok">Pagada este mes</span>' : `<button class="btn sm" data-act="pay-inst" data-id="${esc(x.t.id)}">Pagar mensualidad</button>`}</div></div>`).join('')}</div>`;
 }
 V.cuentas = () => {
   const G = [['efectivo', 'Efectivo', 'Efectivo', a => a.type === 'efectivo'], ['cuenta', 'Cuentas', 'Cuentas bancarias y de ahorro', a => a.type === 'cuenta'], ['debito', 'Débito', 'Tarjetas de débito', a => a.type === 'debito'], ['credito', 'Crédito', 'Tarjetas de crédito', isCredit]];
@@ -877,7 +889,8 @@ function txForm(t = {}, preset = {}) {
    <label data-show="retiro" class="full">Comisión del cajero (opcional)<input name="fee" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(feeTx ? feeTx.amount : '')}" placeholder="0.00"><span class="hint">Si te cobraron, se registra como gasto en Intereses y comisiones</span></label>
    <label data-show="transfer">Desde<select name="tfrom">${opts(liquid, t.from)}</select></label>
    <label data-show="transfer">Hacia<select name="tto">${opts(liquid, t.to)}</select></label>
-   <label data-show="pago" class="full">Tarjeta de crédito que pagas<select name="card">${opts(credits, t.type === 'pago' ? t.to : '')}</select></label>
+   <label data-show="pago" class="full">Tarjeta de crédito que pagas<select name="card">${(() => { const sel = t.type === 'pago' ? t.to : '', all = S.accounts.filter(isCredit), g = (l, n) => l.length ? `<optgroup label="${n}">${opts(l.map(a => [a.id, a.name + (a.last4 ? ' •••• ' + a.last4 : '')]), sel)}</optgroup>` : ''; return g(all.filter(a => !isDept(a)), 'Tarjetas bancarias') + g(all.filter(isDept), 'Tarjetas departamentales'); })()}</select></label>
+   <label data-show="pago" class="full" id="instw">¿Es la mensualidad de una compra a meses?<select name="instOf"></select><span class="hint" id="insthint">Elige la compra y se llena el monto de la mensualidad</span></label>
    <label data-show="abono" class="full">Compromiso al que abonas<select name="billId">${opts(S.bills.map(b => [b.id, b.name]), t.billId, S.bills.length ? '' : 'No hay compromisos: créalos en Compromisos')}</select></label>
    <label data-show="gasto ingreso" id="catw" class="full">Categoría<select name="cat">${opts((t.type === 'ingreso' ? incats() : cats()).map(c => [c.id, c.name]), t.cat)}</select><span class="hint">Para tus reportes y presupuestos</span></label>
    <fieldset data-show="gasto" id="msiw"><legend>Forma de compra</legend>
@@ -889,6 +902,7 @@ function txForm(t = {}, preset = {}) {
     <div id="plansum"></div>
    </fieldset>
    <label class="full">Descripción<input name="desc" value="${esc(t.desc || '')}" placeholder="Ej. Súper de la semana" maxlength="80"></label>
+   ${S.accounts.some(isCredit) ? `<div class="full small mute" data-show="gasto" id="instip">¿Estás pagando la mensualidad de una tarjeta bancaria o departamental (Liverpool, Coppel…)? <button type="button" class="btn sm" id="topago" style="margin-top:6px">Registrarlo como pago de tarjeta</button><br>Así baja la deuda de la tarjeta y no se cuenta doble como gasto.</div>` : ''}
    <div class="full" data-show="gasto abono" id="phw"><span class="small mute" style="font-weight:700">Foto del ticket (opcional)</span><div class="btns" style="margin-top:4px"><label class="btn sm">Tomar o elegir foto<input type="file" accept="image/*" id="phin" hidden></label><button type="button" class="btn sm" id="phdel" hidden>Quitar foto</button></div><img id="phimg" class="tkt" alt="Foto del ticket" hidden><span class="hint">Se guarda solo en este dispositivo${VA.sec ? ', cifrada' : ''}.</span></div>
    <div class="full small mute" id="paytip"></div>
   </form>`;
@@ -948,6 +962,11 @@ function txForm(t = {}, preset = {}) {
       $('#msiw', f).style.display = ty === 'gasto' && method === 'credito' ? '' : 'none';
       syncPlan();
       const cv = f.cat.value; f.cat.innerHTML = opts((ty === 'ingreso' ? incats() : cats()).map(c => [c.id, c.name]), cv);
+      if (ty === 'pago') {
+        const c = acc(f.card.value), list = c ? activeInst(c) : [], cur = f.instOf.value || t.instOf || '';
+        f.instOf.innerHTML = '<option value="">No, es un pago normal</option>' + list.map(x => `<option value="${esc(x.t.id)}" ${x.t.id === cur ? 'selected' : ''}>${esc(x.t.desc || catById(x.t.cat).name)} • ${x.n} de ${x.of} • ${money(x.per)}${x.paid ? ' (ya pagada este mes)' : ''}</option>`).join('');
+        $('#instw', f).style.display = list.length ? '' : 'none';
+      }
       const tip = $('#paytip', f); tip.innerHTML = '';
       if (ty === 'pago' && f.card.value) { const c = acc(f.card.value); if (c) { const ci = cardInfo(c); tip.innerHTML = `Para no generar intereses: <b>${money(ci.pngi)}</b> • Mínimo: <b>${money(ci.minRest)}</b> • Límite: ${fdate(ci.showDue)} <div class="btns" style="margin-top:6px"><button type="button" class="btn sm" data-fill="${ci.pngi.toFixed(2)}">Usar pago sin intereses</button><button type="button" class="btn sm" data-fill="${ci.minRest.toFixed(2)}">Usar mínimo</button></div>`; } }
       if (ty === 'abono' && f.billId.value) { const b = S.bills.find(x => x.id === f.billId.value); if (b) { const rest = b.kind === 'deuda' ? b.amount - billAbonos(b) : b.amount - billPaidIn(b, today().getFullYear(), today().getMonth()); tip.innerHTML = `Pendiente: <b>${money(Math.max(0, rest))}</b> <button type="button" class="btn sm" data-fill="${Math.max(0, rest).toFixed(2)}">Pagar todo</button>`; } }
@@ -956,6 +975,8 @@ function txForm(t = {}, preset = {}) {
     };
     $$('#ttype button', dlg).forEach(b => b.onclick = () => { $$('#ttype button', dlg).forEach(x => x.classList.toggle('on', x === b)); f.type.value = b.dataset.v; sync(); });
     f.addEventListener('change', sync); sync();
+    f.instOf.addEventListener('change', () => { const c = acc(f.card.value), x = c && activeInst(c).find(y => y.t.id === f.instOf.value); if (x) { f.amount.value = x.per.toFixed(2); if (!f.desc.value) f.desc.value = 'Mensualidad ' + x.n + ' de ' + x.of + ' • ' + (x.t.desc || catById(x.t.cat).name); markFill(); } });
+    const tp = $('#topago', f); if (tp) tp.onclick = () => { const b = $('#ttype [data-v=pago]', dlg); if (b) b.click(); };
     $('#saveb', dlg).onclick = () => {
       if (!need(dlg, ['amount', 'date'])) return;
       const v = formData(f); const amount = Number(v.amount); if (!(amount > 0)) { toast('Escribe un monto mayor a cero'); return; }
@@ -971,7 +992,7 @@ function txForm(t = {}, preset = {}) {
         n.method = v.method;
         if (v.type === 'ingreso') n.to = v.acct; else n.from = v.acct;
       }
-      if (v.type === 'pago') { if (!v.card) { toast('No tienes tarjetas de crédito registradas'); return; } n.to = v.card; }
+      if (v.type === 'pago') { if (!v.card) { toast('No tienes tarjetas de crédito registradas'); return; } n.to = v.card; if (v.instOf) n.instOf = v.instOf; }
       if (v.type === 'gasto' || v.type === 'ingreso') n.cat = v.cat;
       if (v.type === 'abono') { if (!v.billId) { toast('Primero crea un compromiso'); return; } n.billId = v.billId; n.cat = (S.bills.find(b => b.id === v.billId) || {}).cat || 'otros'; }
       if (v.type === 'gasto' && method === 'credito' && v.plan !== 'contado' && Number(v.msi) > 1) {
@@ -1773,8 +1794,8 @@ function pwForm(v = {}) {
 }
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
-const APP_VERSION = '1.11.1';
-const NOVEDADES = ['Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const APP_VERSION = '1.12.0';
+const NOVEDADES = ['Pago de mensualidades: liga el pago a la compra a meses de tu tarjeta bancaria o departamental, con botón Pagar mensualidad', 'Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
@@ -1920,6 +1941,7 @@ document.addEventListener('click', e => {
   const a = el.dataset.act, id = el.dataset.id, v = el.dataset.v;
   switch (a) {
     case 'new-tx': return txForm();
+    case 'pay-inst': { const x = S.txs.find(y => y.id === id), c = x && acc(x.from); if (!c) return; const i = activeInst(c).find(y => y.t.id === id); return txForm({}, { type: 'pago', to: c.id, instOf: id, amount: i ? Math.round(i.per * 100) / 100 : '', desc: i ? 'Mensualidad ' + i.n + ' de ' + i.of + ' • ' + (x.desc || catById(x.cat).name) : '' }); }
     case 'new-msi': return txForm({}, { type: 'gasto', from: id || undefined, msi: 12 });
     case 'new-acc': return accForm(['debito', 'cuenta', 'efectivo'].includes(el.dataset.accty) ? { type: el.dataset.accty } : {}, false);
     case 'new-card': return accForm({}, true);
