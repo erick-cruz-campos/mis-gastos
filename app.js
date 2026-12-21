@@ -92,7 +92,7 @@ const CURRENCIES = { MXN: 'es-MX', USD: 'en-US', EUR: 'es-ES' };
 
 const DEFAULT_SETTINGS = {
   theme: 'mapa', customAcc: '', mode: 'auto', font: 'Overpass', size: 16, calStyle: 'google', weekStart: 0,
-  alertDays: [7, 3, 1], showCardDates: true, currency: 'MXN', name: 'Mis Gastos', cats: null, incats: null, cardTypes: null, networks: null, banks: null, notif: false, hideAmounts: false, lockMin: 5, bell: true, backupEvery: 7, lastBackup: 0
+  alertDays: [7, 3, 1], showCardDates: true, currency: 'MXN', name: 'PixelCartera', cats: null, incats: null, cardTypes: null, networks: null, banks: null, notif: false, hideAmounts: false, lockMin: 5, bell: true, backupEvery: 7, lastBackup: 0
 };
 const S = { settings: { ...DEFAULT_SETTINGS }, accounts: [], txs: [], bills: [], events: [], budgets: [], vault: [], goals: [], recs: [] };
 const KINDS = ['accounts', 'txs', 'bills', 'events', 'budgets', 'vault', 'goals', 'recs'];
@@ -246,7 +246,7 @@ function applyTheme() {
   r.setProperty('--font', f.g ? `'${f.id}',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif` : `system-ui,-apple-system,'Segoe UI',Roboto,sans-serif`);
   if (f.g) { const l = $('#fontlink'); const href = 'https://fonts.googleapis.com/css2?family=' + f.g + '&display=swap'; if (l.getAttribute('href') !== href) l.setAttribute('href', href); }
   r.setProperty('--fs', (st.size || 16) + 'px');
-  $('#apptitle').textContent = st.name || 'Mis Gastos';
+  $('#apptitle').textContent = st.name || 'PixelCartera';
   const m = $('meta[name=theme-color]'); if (m) m.setAttribute('content', th.pri);
 }
 
@@ -1364,7 +1364,7 @@ async function exportPDF() {
   const accRGB = hexRGB(getComputedStyle(document.documentElement).getPropertyValue('--acc').trim()) || [214, 18, 126];
   const W = doc.internal.pageSize.getWidth();
   doc.setFillColor(19, 36, 46); doc.rect(0, 0, W, 86, 'F');
-  doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(22); doc.text(S.settings.name || 'Mis Gastos', 40, 44);
+  doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(22); doc.text(S.settings.name || 'PixelCartera', 40, 44);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(12); doc.text('Reporte de ' + r.label + '  •  generado ' + fdate(today()), 40, 66);
   doc.setTextColor(20);
   const boxes = [['Ingresos', money(r.inc)], ['Gastos', money(r.out)], ['Balance', money(r.inc - r.out, true)], ['Pagos a tarjetas', money(r.pay)]];
@@ -1417,7 +1417,7 @@ function exportICS() {
   }
   for (const e of S.events) { if (e.status === 'concluida') continue; const st = e.time ? `DTSTART:${e.start.replace(/-/g, '')}T${e.time.replace(':', '')}00` : `DTSTART;VALUE=DATE:${e.start.replace(/-/g, '')}`; evs.push(`BEGIN:VEVENT\r\nUID:${e.id}@mis-gastos\r\nDTSTAMP:${stamp}\r\n${st}\r\nSUMMARY:${escI(e.title)}\r\nDESCRIPTION:${escI((EV_TYPES[e.type] || '') + (e.end ? ' • conclusión ' + fdate(e.end) : '') + (e.notes ? '\n' + e.notes : ''))}\r\n${e.remind ? alarms([e.remind]) + '\r\n' : ''}END:VEVENT`); }
   if (!evs.length) { toast('No hay fechas para exportar todavía'); return; }
-  saveFile('recordatorios-pagos.ics', `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Mis Gastos//ES\r\nCALSCALE:GREGORIAN\r\nX-WR-CALNAME:Pagos y tareas\r\n${evs.join('\r\n')}\r\nEND:VCALENDAR\r\n`, 'text/calendar');
+  saveFile('recordatorios-pagos.ics', `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//PixelCartera//ES\r\nCALSCALE:GREGORIAN\r\nX-WR-CALNAME:Pagos y tareas\r\n${evs.join('\r\n')}\r\nEND:VCALENDAR\r\n`, 'text/calendar');
 }
 
 /* ---------- datos de ejemplo ---------- */
@@ -1456,6 +1456,7 @@ function loadDemo() {
 function clearDemo() { for (const k of KINDS) for (const it of S[k].filter(x => x.demo)) del(k, it.id); toast('Datos de ejemplo borrados'); }
 
 /* ---------- seguridad: pantalla de acceso, bloqueo y ajustes ---------- */
+const walletSvg = '<svg viewBox="-1 -3 14 14" width="42" height="42" shape-rendering="crispEdges" aria-hidden="true"><rect x="3" y="0" width="6" height="1" fill="#bfe3ee"/><rect x="2" y="1" width="8" height="1" fill="#bfe3ee"/><rect x="0" y="2" width="11" height="1" fill="#fff"/><rect x="0" y="3" width="12" height="1" fill="#fff"/><rect x="0" y="4" width="8" height="2" fill="#fff"/><rect x="8" y="4" width="4" height="2" fill="#13242e"/><rect x="0" y="6" width="12" height="1" fill="#fff"/><rect x="0" y="7" width="11" height="1" fill="#fff"/></svg>';
 const lockSvg = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
 const eyeSvg = off => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>${off ? '<path d="M3 3l18 18"/>' : ''}</svg>`;
 function readFails() { try { return JSON.parse(localStorage.getItem(LSF) || '{"n":0,"until":0}'); } catch (e) { return { n: 0, until: 0 }; } }
@@ -1467,7 +1468,7 @@ function showLock(mode = 'login') {
   closeModal(); document.body.classList.add('locked');
   let el = $('#lock'); if (!el) { el = document.createElement('div'); el.id = 'lock'; document.body.appendChild(el); }
   const rec = mode === 'recover';
-  el.innerHTML = `<div class="lockbox"><div class="lockhd"><div class="logo">${lockSvg.replace('currentColor', '#fff')}</div><h2>${esc(S.settings.name || 'Mis Gastos')}</h2><p>${rec ? 'Recupera tu acceso con el código que guardaste al activar la seguridad.' : 'Tus datos están cifrados. Inicia sesión para verlos.'}</p></div>
+  el.innerHTML = `<div class="lockbox"><div class="lockhd"><div class="logo">${lockSvg.replace('currentColor', '#fff')}</div><h2>${esc(S.settings.name || 'PixelCartera')}</h2><p>${rec ? 'Recupera tu acceso con el código que guardaste al activar la seguridad.' : 'Tus datos están cifrados. Inicia sesión para verlos.'}</p></div>
   <form class="f" id="lockf" autocomplete="on" style="grid-template-columns:minmax(0,1fr)">
    ${rec ? inp('code', 'Código de recuperación', 'text', 'autocomplete="off" autocapitalize="characters" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"') + pwField('p1', 'Nueva contraseña', 'new-password') + pwField('p2', 'Confirmar contraseña', 'new-password')
          : inp('user', 'Usuario', 'text', 'autocomplete="username" autocapitalize="none" spellcheck="false"') + pwField('pass', 'Contraseña', 'current-password')}
@@ -1613,7 +1614,7 @@ async function shareBackup() {
   const name = 'respaldo-mis-gastos-' + fileStamp() + '.json', body = await backupBody();
   try {
     const file = new File([body], name, { type: 'application/json' });
-    if (!inFrame && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Respaldo Mis Gastos', text: 'Respaldo de Mis Gastos del ' + fdate(today()) }); S.settings.lastBackup = Date.now(); saveSettings(); toast('Respaldo enviado'); return; }
+    if (!inFrame && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Respaldo PixelCartera', text: 'Respaldo de PixelCartera del ' + fdate(today()) }); S.settings.lastBackup = Date.now(); saveSettings(); toast('Respaldo enviado'); return; }
   } catch (e) { if (e && e.name === 'AbortError') return; }
   await saveFile(name, body, 'application/json'); S.settings.lastBackup = Date.now(); saveSettings();
 }
@@ -1642,7 +1643,7 @@ function recoveryModal(code) {
     <label class="chk"><input type="checkbox" id="rok"> Ya lo guardé en un lugar seguro</label>`,
     '<button class="btn p" id="rdone" disabled>Listo</button>', dlg => {
       $('#rcopy', dlg).onclick = async () => { try { await navigator.clipboard.writeText(code); toast('Código copiado'); } catch (e) { toast('No se pudo copiar; anótalo a mano'); } };
-      $('#rdl', dlg).onclick = () => saveFile('codigo-recuperacion-mis-gastos.txt', 'Código de recuperación de Mis Gastos\n' + code + '\nUsuario: ' + VA.sec.user + '\n', 'text/plain');
+      $('#rdl', dlg).onclick = () => saveFile('codigo-recuperacion-mis-gastos.txt', 'Código de recuperación de PixelCartera\n' + code + '\nUsuario: ' + VA.sec.user + '\n', 'text/plain');
       $('#rok', dlg).onchange = e => { $('#rdone', dlg).disabled = !e.target.checked; };
       $('#rdone', dlg).onclick = closeModal;
       $('#modal .ov').onclick = null; $$('#modal [data-close]').forEach(x => x.removeAttribute('data-close'));
@@ -1775,8 +1776,8 @@ function verifyThen(title, fn) {
 async function totpSetup() {
   if (!VA.key) return;
   const secret = b32enc(rnd(20));
-  const label = encodeURIComponent((S.settings.name || 'Mis Gastos') + ':' + VA.sec.user);
-  const uri = `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(S.settings.name || 'Mis Gastos')}&algorithm=SHA1&digits=6&period=30`;
+  const label = encodeURIComponent((S.settings.name || 'PixelCartera') + ':' + VA.sec.user);
+  const uri = `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(S.settings.name || 'PixelCartera')}&algorithm=SHA1&digits=6&period=30`;
   let qr = '';
   try { await loadScript('vendor/qrcode.js'); const q = qrcode(0, 'M'); q.addData(uri); q.make(); qr = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch (e) {}
   modal('Activar código de autenticador', `<p class="help">1. Instala Google Authenticator, Microsoft Authenticator o la app que prefieras.<br>2. Toca “+” y escanea este código QR, o elige “Ingresar clave” y escribe la clave.<br>3. Escribe el código de 6 dígitos que aparece para confirmar.</p>
@@ -1833,8 +1834,8 @@ function pwForm(v = {}) {
 }
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
-const APP_VERSION = '1.13.0';
-const NOVEDADES = ['Mensualidades que ya traías: separa de la deuda inicial de tu tarjeta las compras a meses que ya venías pagando', 'Pago de mensualidades: liga el pago a la compra a meses de tu tarjeta bancaria o departamental, con botón Pagar mensualidad', 'Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const APP_VERSION = '1.14.0';
+const NOVEDADES = ['Nuevo nombre: PixelCartera, con ícono de cartera y pantalla de activación tipo ticket', 'Mensualidades que ya traías: separa de la deuda inicial de tu tarjeta las compras a meses que ya venías pagando', 'Pago de mensualidades: liga el pago a la compra a meses de tu tarjeta bancaria o departamental, con botón Pagar mensualidad', 'Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
@@ -1864,7 +1865,7 @@ async function notifyDue(force) {
   const body = VA.sec || S.settings.hideAmounts ? (due.length === 1 ? 'Tienes 1 pago o tarea próxima. Abre la app para verla.' : 'Tienes ' + due.length + ' pagos o tareas próximas. Abre la app para verlas.') : due.slice(0, 4).map(a => a.title + ' • ' + whenTxt(a.date)).join('\n');
   try {
     const opts = { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'mis-gastos-avisos', data: { url: './' + (due.length === 1 ? due[0].href : '#inicio') } };
-    if (swReg && swReg.showNotification) await swReg.showNotification('Mis Gastos: avisos', opts); else new Notification('Mis Gastos: avisos', opts);
+    if (swReg && swReg.showNotification) await swReg.showNotification('PixelCartera: avisos', opts); else new Notification('PixelCartera: avisos', opts);
     localStorage.setItem(k, '1');
   } catch (e) {}
 }
@@ -1889,11 +1890,13 @@ async function preUpdateBackup() {
 }
 /* Migraciones de datos: cada versión que cambie la forma de los datos agrega un paso.
    Solo agregan campos con valores por omisión; nunca borran ni cambian lo que ya capturaste. */
-const DATA_VERSION = 3;
+const DATA_VERSION = 4;
 const MIGRATIONS = {
   2: j => { for (const k of KINDS) if (!Array.isArray(j[k])) j[k] = []; j.settings = j.settings || {}; if (j.settings.bell === undefined) j.settings.bell = true; return j; },
   // 3: metas de ahorro e ingresos fijos (listas nuevas) y recordatorio de respaldo
-  3: j => { for (const k of KINDS) if (!Array.isArray(j[k])) j[k] = []; j.settings = j.settings || {}; if (j.settings.backupEvery === undefined) j.settings.backupEvery = 7; return j; }
+  3: j => { for (const k of KINDS) if (!Array.isArray(j[k])) j[k] = []; j.settings = j.settings || {}; if (j.settings.backupEvery === undefined) j.settings.backupEvery = 7; return j; },
+  // 4: la app ahora se llama PixelCartera (solo cambia el nombre si seguía el de fábrica)
+  4: j => { j.settings = j.settings || {}; if (!j.settings.name || j.settings.name === 'Mis Gastos') j.settings.name = 'PixelCartera'; return j; }
 };
 function migrate(j) {
   let v = Number(j && j.settings && j.settings.dataVersion) || 1;
@@ -1944,19 +1947,35 @@ async function activationGate() {
   try { const a = JSON.parse(localStorage.getItem(LSA) || 'null'); if (a && await verifyActivation(a.code)) return true; } catch (e) {}
   document.body.classList.add('locked');
   const el = document.createElement('div'); el.id = 'lock'; document.body.appendChild(el);
-  el.innerHTML = `<div class="lockbox"><div class="lockhd"><div class="logo">${lockSvg.replace('currentColor', '#fff')}</div><h2>Activa tu app</h2><p>Esta app es de uso privado. Pide tu código o enlace de activación a quien te la compartió.</p></div>
-   <form class="f" id="actf" style="grid-template-columns:minmax(0,1fr)"><label>Código o enlace de activación<textarea name="code" rows="3" autocomplete="off" autocapitalize="none" spellcheck="false" style="font-family:ui-monospace,Menlo,monospace;font-size:14px"></textarea></label>
-   <p class="lockerr" id="acterr" role="alert"></p><button class="btn p" type="submit" style="width:100%">Activar</button></form></div>`;
+  el.classList.add('act');
+  el.innerHTML = `<div class="tk">
+   <div class="tkhd"><span class="tklogo">${walletSvg}</span><div><b>PixelCartera</b><span>por PixelLab</span></div></div>
+   <div class="tkpaper"><h2>Tu licencia</h2>
+    <div class="tkrow"><span>App</span><b>PixelCartera</b></div>
+    <div class="tkrow"><span>Tipo</span><b>Licencia personal</b></div>
+    <div class="tkrow"><span>Hecha por</span><b>PixelLab</b></div>
+    <div class="tkrow" id="tkname" hidden><span>Titular</span><b></b></div>
+    <div class="tkrow"><span>Estado</span><b id="tkst" class="tkoff">Sin activar</b></div>
+   </div><div class="tkzig" aria-hidden="true"></div>
+   <form id="actf" class="tkf"><label for="actcode">Código de activación</label><textarea id="actcode" name="code" rows="3" placeholder="Pega aquí tu código o enlace" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea>
+   <p class="lockerr" id="acterr" role="alert"></p><button class="tkbtn" type="submit">Activar licencia</button></form>
+   <p class="tkfoot">¿No tienes código? Pídelo a PixelLab.</p></div>`;
+  const done = (a, res) => {
+    try { localStorage.setItem(LSA, JSON.stringify(a)); } catch (x) {}
+    $('#acterr', el).textContent = ''; const st = $('#tkst', el); st.textContent = 'Activada'; st.className = 'tkon';
+    if (a.n) { const r = $('#tkname', el); r.hidden = false; $('b', r).textContent = a.n; }
+    $('.tkbtn', el).disabled = true;
+    setTimeout(() => { el.remove(); document.body.classList.remove('locked'); toast('App activada' + (a.n ? ' para ' + a.n : '')); res(true); }, 1100);
+  };
   return new Promise(res => {
-    const onHash = async () => { const hh = decodeURIComponent(location.hash || ''); if (!hh.startsWith('#activar=')) return; const a = await verifyActivation(hh); history.replaceState(null, '', location.pathname + '#inicio'); if (!a) { $('#acterr', el).textContent = 'Enlace no válido o vencido'; return; } try { localStorage.setItem(LSA, JSON.stringify(a)); } catch (x) {} window.removeEventListener('hashchange', onHash); el.remove(); document.body.classList.remove('locked'); res(true); };
+    const onHash = async () => { const hh = decodeURIComponent(location.hash || ''); if (!hh.startsWith('#activar=')) return; const a = await verifyActivation(hh); history.replaceState(null, '', location.pathname + '#inicio'); if (!a) { $('#acterr', el).textContent = 'Enlace no válido o vencido'; return; } window.removeEventListener('hashchange', onHash); done(a, res); };
     window.addEventListener('hashchange', onHash);
     $('#actf', el).onsubmit = async e => {
       e.preventDefault(); const fl = readFails();
       if (Date.now() < fl.until) { $('#acterr', el).textContent = 'Espera ' + Math.ceil((fl.until - Date.now()) / 1000) + ' s'; return; }
       const a = await verifyActivation($('[name=code]', el).value);
       if (!a) { const n = fl.n + 1; writeFails({ n, until: n >= 5 ? Date.now() + 30000 * 2 ** (n - 5) : 0 }); $('#acterr', el).textContent = 'Código no válido o vencido'; return; }
-      writeFails({ n: 0, until: 0 }); try { localStorage.setItem(LSA, JSON.stringify(a)); } catch (x) {}
-      el.remove(); document.body.classList.remove('locked'); toast('App activada' + (a.n ? ' para ' + a.n : '')); res(true);
+      writeFails({ n: 0, until: 0 }); done(a, res);
     };
   });
 }
@@ -1968,7 +1987,7 @@ function bindView() {
   for (const [id, k] of [['ft', 'type'], ['fa', 'acc'], ['fm', 'month']]) { const s = $('#' + id, m); if (s) s.onchange = () => { txFilter[k] = s.value; render(); }; }
   const rf = $('#rfrom', m), rt = $('#rto', m); if (rf) { rf.onchange = () => { rep.from = rf.value; render(); }; rt.onchange = () => { rep.to = rt.value; render(); }; }
   const ca = $('#customAcc', m); if (ca) ca.oninput = () => { S.settings.theme = 'custom'; S.settings.customAcc = ca.value; applyTheme(); }; if (ca) ca.onchange = () => saveSettings();
-  const an = $('#appname', m); if (an) an.onchange = () => { S.settings.name = an.value.trim() || 'Mis Gastos'; saveSettings(); };
+  const an = $('#appname', m); if (an) an.onchange = () => { S.settings.name = an.value.trim() || 'PixelCartera'; saveSettings(); };
   const ss = $('#snapsel', m); if (ss) snapList().then(l => { if (!ss.isConnected) return; ss.innerHTML = l.length ? l.map(k => `<option value="${k}">${fdate(k)}</option>`).join('') : '<option value="">Aún no hay copias</option>'; });
   const rs = $('#restore', m); if (rs) rs.onchange = async () => { const f = rs.files[0]; if (!f) return; try { restoreFile(JSON.parse(await f.text())); } catch (e) { toast('El archivo no es un respaldo válido'); } rs.value = ''; };
 }
