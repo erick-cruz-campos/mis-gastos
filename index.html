@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Control de gastos</title>
+<title>PixelCartera</title>
 <meta name="claude:search" content="App personal de finanzas para llevar gastos en efectivo, tarjetas de débito y tarjetas de crédito con fechas de corte, fecha límite de pago y pago mínimo. Incluye avisos de pago, compromisos con abonos, presupuestos, calendario de tareas con estilo tipo Google o tipo Apple, reportes en PDF y Excel, y temas de color y tipografía. Similar a una app de control de gastos o presupuesto personal.">
 <meta name="theme-color" content="#13242e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Mis Gastos">
+<meta name="apple-mobile-web-app-title" content="PixelCartera">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -40,6 +40,26 @@ a{color:var(--acc)}
 body.locked .top,body.locked .layout,body.locked nav.tabs{display:none}
 body.priv main,body.priv #modal{filter:blur(14px)}
 #lock{position:fixed;inset:0;z-index:80;background:var(--band);display:grid;place-items:center;padding:calc(20px + env(safe-area-inset-top)) 16px 20px;overflow:auto}
+#lock.act{background:#13242e}
+.tk{width:100%;max-width:400px;display:flex;flex-direction:column;gap:20px;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#18262e}
+.tkhd{display:flex;align-items:center;gap:12px;color:#fff}
+.tkhd div{display:flex;flex-direction:column;line-height:1.25}
+.tkhd b{font-size:21px;font-weight:800}.tkhd span{font-size:15px;color:#dbe6eb}
+.tklogo{width:52px;height:52px;border-radius:14px;background:#d6127e;display:grid;place-items:center;flex:none}
+.tkpaper{background:#fff;border-radius:18px 18px 0 0;padding:20px 20px 8px}
+.tkpaper h2{margin:0 0 4px;font-size:26px;font-weight:800;color:#18262e}
+.tkrow{display:flex;justify-content:space-between;gap:12px;font-size:17px;padding:10px 0;border-bottom:2px dotted #c3ccc8}
+.tkrow:last-child{border-bottom:0}.tkrow[hidden]{display:none!important}
+.tkrow span{color:#33424a}.tkrow b{font-weight:700;text-align:right;overflow-wrap:anywhere}
+.tkoff{color:#d6127e}.tkon{color:#1b7f3b}
+.tkzig{height:10px;margin-top:-20px;background:linear-gradient(-45deg,transparent 7px,#fff 0) 0 0/14px 10px repeat-x,linear-gradient(45deg,transparent 7px,#fff 0) 0 0/14px 10px repeat-x}
+.tkf{display:flex;flex-direction:column;gap:10px}
+.tkf label{font-size:16px;font-weight:700;color:#fff}
+.tkf textarea{box-sizing:border-box;width:100%;resize:none;background:#fff;color:#18262e;border:2px solid #9fb0b8;border-radius:14px;padding:12px 14px;font:600 17px/1.4 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+.tk .lockerr{color:#ffb4ab;font-size:15px}
+.tkbtn{height:56px;border:0;border-radius:16px;background:#d6127e;color:#fff;font:700 18px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;cursor:pointer}
+.tkbtn:disabled{opacity:.7}
+.tkfoot{margin:0;text-align:center;font-size:15px;color:#dbe6eb}
 .lockbox{background:var(--bg);border-radius:22px;padding:26px 22px;width:100%;max-width:400px;box-shadow:0 20px 60px #0006}
 .lockhd{text-align:center;margin-bottom:18px}
 .lockhd .logo{width:56px;height:56px;border-radius:16px;background:var(--acc);display:grid;place-items:center;margin:0 auto 12px}
@@ -285,8 +305,8 @@ td.r,th.r{text-align:right}
 </head>
 <body>
 <header class="top">
-  <div class="logo" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M4 17l5-5 4 4 7-8"/><path d="M15 8h5v5"/></svg></div>
-  <h1 id="apptitle">Mis Gastos</h1>
+  <div class="logo" aria-hidden="true"><svg width="24" height="24" viewBox="-1 -3 14 14" shape-rendering="crispEdges"><rect x="3" y="0" width="6" height="1" fill="#bfe3ee"/><rect x="2" y="1" width="8" height="1" fill="#bfe3ee"/><rect x="0" y="2" width="11" height="1" fill="#fff"/><rect x="0" y="3" width="12" height="1" fill="#fff"/><rect x="0" y="4" width="8" height="2" fill="#fff"/><rect x="8" y="4" width="4" height="2" fill="#13242e"/><rect x="0" y="6" width="12" height="1" fill="#fff"/><rect x="0" y="7" width="11" height="1" fill="#fff"/></svg></div>
+  <h1 id="apptitle">PixelCartera</h1>
   <button class="hb" id="bell" type="button" data-act="bell" aria-label="Avisos" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><span class="badge" hidden></span></button>
   <button class="hb" id="eye" type="button" aria-label="Ocultar importes"></button>
   <button class="hb" id="lockb" type="button" aria-label="Bloquear" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg></button>

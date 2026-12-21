@@ -1,6 +1,6 @@
 {
-  "name": "Mis Gastos",
-  "short_name": "Mis Gastos",
+  "name": "PixelCartera",
+  "short_name": "PixelCartera",
   "description": "Control de gastos, tarjetas de crédito, avisos de pago y calendario.",
   "lang": "es-MX",
   "start_url": "./",
