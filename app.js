@@ -91,7 +91,7 @@ const EV_STATUS = { pendiente: 'Pendiente', curso: 'En curso', concluida: 'Concl
 const CURRENCIES = { MXN: 'es-MX', USD: 'en-US', EUR: 'es-ES' };
 
 const DEFAULT_SETTINGS = {
-  theme: 'mapa', customAcc: '', mode: 'auto', font: 'Overpass', size: 16, calStyle: 'google', weekStart: 0,
+  theme: 'mapa', customAcc: '', mode: 'auto', font: 'Inter', size: 17, layout: 'mosaicos', calStyle: 'google', weekStart: 0,
   alertDays: [7, 3, 1], showCardDates: true, currency: 'MXN', name: 'PixelCartera', cats: null, incats: null, cardTypes: null, networks: null, banks: null, notif: false, hideAmounts: false, lockMin: 5, bell: true, backupEvery: 7, lastBackup: 0
 };
 const S = { settings: { ...DEFAULT_SETTINGS }, accounts: [], txs: [], bills: [], events: [], budgets: [], vault: [], goals: [], recs: [] };
@@ -245,7 +245,7 @@ function applyTheme() {
   const f = FONTS.find(x => x.id === st.font) || FONTS[0];
   r.setProperty('--font', f.g ? `'${f.id}',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif` : `system-ui,-apple-system,'Segoe UI',Roboto,sans-serif`);
   if (f.g) { const l = $('#fontlink'); const href = 'https://fonts.googleapis.com/css2?family=' + f.g + '&display=swap'; if (l.getAttribute('href') !== href) l.setAttribute('href', href); }
-  r.setProperty('--fs', (st.size || 16) + 'px');
+  r.setProperty('--fs', (st.size || 17) + 'px');
   $('#apptitle').textContent = st.name || 'PixelCartera';
   const m = $('meta[name=theme-color]'); if (m) m.setAttribute('content', th.pri);
 }
@@ -412,7 +412,8 @@ function route() {
   view = [...NAV.map(n => n[0]), 'mas'].includes(h) ? h : 'inicio';
   let target = null, after = null;
   if (param) {
-    if (view === 'tarjetas' && acc(param)) { UIT.tarjetas = param; target = `[data-card="${CSS.escape(param)}"]`; }
+    if (view === 'tarjetas' && acc(param)) { UIT.tarjetas = param; if (lay() === 'plegable') UIT['tarjetas-abierto'] = param; if (lay() === 'mosaicos') after = () => openSheet('tarjetas', param); else target = `[data-card="${CSS.escape(param)}"]`; }
+    else if (view === 'compromisos' && lay() === 'mosaicos' && (S.bills.some(x => x.id === param) || S.recs.some(r => r.id === param))) after = () => openSheet('comp', S.bills.some(x => x.id === param) ? param : 'ing');
     else if (view === 'compromisos') { const b = S.bills.find(x => x.id === param); if (b) { UIT.comp = b.kind === 'deuda' ? 'deudas' : 'mensuales'; target = `[data-bill="${CSS.escape(param)}"]`; } else if (S.recs.some(r => r.id === param)) { UIT.comp = 'ingresos'; target = `[data-act=edit-rec][data-id="${CSS.escape(param)}"]`; } }
     else if (view === 'calendario') { const ev = S.events.find(x => x.id === param); if (ev) after = () => evForm(ev); }
     else if (view === 'presupuestos') target = `[data-act=edit-budget][data-id="${CSS.escape(param)}"]`;
@@ -432,7 +433,12 @@ function renderNav() {
 
 /* ---------- vistas ---------- */
 const V = {};
-function render() { renderBell(); const eye = $('#eye'); if (eye) { eye.innerHTML = eyeSvg(!!S.settings.hideAmounts); eye.setAttribute('aria-label', S.settings.hideAmounts ? 'Mostrar importes' : 'Ocultar importes'); } const lb = $('#lockb'); if (lb) lb.hidden = !VA.sec; if (isLocked()) { $('#main').innerHTML = ''; return; } renderNav(); const m = $('#main'); m.innerHTML = (V[view] || V.inicio)(); bindView(); }
+function render() { renderBell(); const eye = $('#eye'); if (eye) { eye.innerHTML = eyeSvg(!!S.settings.hideAmounts); eye.setAttribute('aria-label', S.settings.hideAmounts ? 'Mostrar importes' : 'Ocultar importes'); } const lb = $('#lockb'); if (lb) lb.hidden = !VA.sec; if (isLocked()) { $('#main').innerHTML = ''; return; } renderNav(); const m = $('#main'); m.innerHTML = (V[view] || V.inicio)(); helpBtn(m); bindView(); }
+function helpBtn(m) {
+  const h = $(':scope > .help', m); if (!h) return; h.hidden = true;
+  const b = '<button type="button" class="qhelp" data-act="help" aria-expanded="false" aria-label="Ayuda de esta pantalla">?</button>', t = $(':scope > .ph h2', m);
+  if (t) t.insertAdjacentHTML('beforeend', b); else h.insertAdjacentHTML('beforebegin', b);
+}
 
 function txRow(t) {
   const c = catById(t.cat), a = acc(t.from), b = acc(t.to);
@@ -506,45 +512,96 @@ function emptyStart() {
 const UIT = (() => { try { return JSON.parse(localStorage.getItem('cg-tabs') || '{}'); } catch (e) { return {}; } })();
 const tabOf = (k, items) => items.some(i => i[0] === UIT[k]) ? UIT[k] : items[0][0];
 const tabBar = (k, items, cur) => `<div class="tabbar" role="tablist">${items.map(([v, n, c]) => `<button type="button" role="tab" aria-selected="${cur === v}" class="${cur === v ? 'on' : ''}" data-act="tab" data-k="${k}" data-v="${esc(v)}">${esc(n)}${c != null ? `<span class="cnt">${c}</span>` : ''}</button>`).join('')}</div>`;
+const fdayW = k => { const d = parse(k), n = diffDays(d, today()); return n === 0 ? 'Hoy' : n === -1 ? 'Ayer' : ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'][d.getDay()] + ' ' + d.getDate() + ' ' + MESES[d.getMonth()].slice(0, 3).toLowerCase(); };
+/* ---------- diseño de pantallas: mosaicos, pestañas o plegable (Configuración > Apariencia) ---------- */
+const LAYOUTS = [['mosaicos', 'Mosaicos', 'Cuadros con el dato clave; al tocar uno se abre el detalle'], ['pestanas', 'Pestañas', 'Cada pantalla dividida en pestañas que caben completas'], ['plegable', 'Plegable', 'Resumen arriba; cada bloque se abre al tocarlo']];
+const lay = () => LAYOUTS.some(l => l[0] === S.settings.layout) ? S.settings.layout : 'mosaicos';
+const SECS = {};
+const layThumb = v => v === 'mosaicos'
+  ? '<svg viewBox="0 0 60 44" aria-hidden="true"><rect x="2" y="2" width="56" height="12" rx="3" fill="var(--pri)"/><rect x="2" y="17" width="27" height="12" rx="3" fill="var(--panel2)" stroke="var(--line)"/><rect x="31" y="17" width="27" height="12" rx="3" fill="var(--panel2)" stroke="var(--line)"/><rect x="2" y="31" width="27" height="11" rx="3" fill="var(--panel2)" stroke="var(--line)"/><rect x="31" y="31" width="27" height="11" rx="3" fill="var(--panel2)" stroke="var(--line)"/></svg>'
+  : v === 'pestanas'
+  ? '<svg viewBox="0 0 60 44" aria-hidden="true"><rect x="2" y="2" width="17" height="8" rx="4" fill="var(--acc)"/><rect x="21" y="2" width="17" height="8" rx="4" fill="var(--panel2)" stroke="var(--line)"/><rect x="40" y="2" width="18" height="8" rx="4" fill="var(--panel2)" stroke="var(--line)"/><rect x="2" y="14" width="56" height="28" rx="3" fill="var(--panel2)" stroke="var(--line)"/></svg>'
+  : '<svg viewBox="0 0 60 44" aria-hidden="true"><rect x="2" y="2" width="56" height="12" rx="3" fill="var(--pri)"/><rect x="2" y="17" width="56" height="7" rx="2" fill="var(--panel2)" stroke="var(--line)"/><rect x="2" y="26" width="56" height="7" rx="2" fill="var(--panel2)" stroke="var(--line)"/><rect x="2" y="35" width="56" height="7" rx="2" fill="var(--panel2)" stroke="var(--line)"/></svg>';
+const chev = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+/* secs: [{ id, title, val, sub, cls, html, wide, dark, bg, extra, grp, href, go, tab }]; groups: [[id, nombre]] para pestañas */
+function layoutSecs(key, secs, groups) {
+  secs = secs.filter(Boolean); SECS[key] = secs;
+  const L = lay();
+  if (!secs.length) return '';
+  if (L === 'pestanas') {
+    const G = groups ? groups.filter(([g]) => secs.some(s => s.grp === g)) : secs.map(s => [s.id, s.tab || s.title]);
+    const cur = tabOf(key, G);
+    const show = groups ? secs.filter(s => s.grp === cur) : secs.filter(s => s.id === cur);
+    return (G.length > 1 ? tabBar(key, G, cur) : '') + show.map(s => `<div class="card sect lsec"><h3>${esc(s.title)}${s.href ? ` <a href="${s.href}">${esc(s.go || 'Ver todo')}</a>` : ''}</h3>${s.html}</div>`).join('');
+  }
+  if (L === 'plegable') {
+    const k = key + '-abierto', cur = UIT[k] ?? '';
+    return `<div class="accl sect">${secs.map(s => `<button type="button" class="acch" data-act="acc" data-k="${esc(k)}" data-v="${esc(s.id)}" aria-expanded="${cur === s.id}"><b>${esc(s.title)}</b><span class="num ${s.cls || ''}">${s.val ?? ''}</span>${chev}</button>${cur === s.id ? `<div class="accb">${s.html}${s.href ? `<a class="btn sm" style="margin-top:10px" href="${s.href}">${esc(s.go || 'Ver todo')}</a>` : ''}</div>` : ''}`).join('')}</div>`;
+  }
+  return `<div class="tiles sect">${secs.map(s => `<button type="button" class="tile${s.wide ? ' w2' : ''}${s.dark ? ' dk' : ''}" data-act="sheet" data-k="${esc(key)}" data-v="${esc(s.id)}"${s.bg ? ` style="background:${esc(s.bg)};border-color:transparent;color:#fff"` : ''}><span class="tt">${esc(s.title)}</span><span class="tv num ${s.cls || ''}">${s.val ?? ''}</span>${s.extra || ''}<span class="ts">${s.sub ? esc(s.sub) : ''}</span></button>`).join('')}</div>`;
+}
+function openSheet(key, id) {
+  const s = (SECS[key] || []).find(x => x.id === id); if (!s) return;
+  modal(s.title, `<div class="sheetb">${s.html}</div>`, `${s.href ? `<a class="btn" href="${s.href}">${esc(s.go || 'Ver todo')}</a>` : ''}<button class="btn p" data-close="1">Listo</button>`);
+}
+function flowRows(f) {
+  const r = (k, v, c = '', hint = '') => `<div class="frow"><span>${k}${hint ? `<small>${hint}</small>` : ''}</span><b class="num ${c}">${v}</b></div>`;
+  return `${r('Ingresos recibidos', money(f.inc), 'pos')}
+   ${f.expected ? r('Ingresos por recibir', money(f.expected), 'pos', 'Tus ingresos fijos que aún no llegan') : ''}
+   ${r('Gastos con efectivo, débito o transferencia', '−' + money(f.spent).replace('−', ''), 'neg')}
+   ${r('Pagos a tarjetas', '−' + money(f.cardPays).replace('−', ''), 'neg')}
+   ${f.pendCards ? r('Por pagar a tarjetas', '−' + money(f.pendCards).replace('−', ''), 'neg', 'Para no generar intereses, con fecha límite este mes') : ''}
+   ${f.pendBills ? r('Compromisos pendientes', '−' + money(f.pendBills).replace('−', ''), 'neg', 'Renta, servicios y pagos mensuales que faltan') : ''}
+   <div class="frow tot"><span>Te queda libre</span><b class="num ${f.free < 0 ? 'neg' : 'pos'}">${money(f.free)}</b></div>
+   ${f.toCards ? `<p class="small mute" style="margin:6px 0 0">Además gastaste ${money(f.toCards)} con tarjetas de crédito; eso se paga en sus fechas límite.</p>` : ''}`;
+}
+const GUIDE = `<ol class="guide">
+    <li><b>Da de alta dónde está tu dinero.</b> Tu efectivo y tus cuentas de débito en <a href="#cuentas">Cuentas</a>; tus tarjetas de crédito en <a href="#tarjetas">Tarjetas</a>. Solo una vez.</li>
+    <li><b>Cada vez que gastes, toca el botón + → Gasto.</b> Escribe el monto, elige cómo pagaste (efectivo, transferencia, débito o crédito) y con qué tarjeta. Así se acumula el saldo de cada una.</li>
+    <li><b>Cuando pagues tu tarjeta de crédito, usa “Pago de tarjeta”.</b> Baja la deuda y no se cuenta como gasto otra vez.</li>
+    <li><b>Renta, servicios o préstamos:</b> créalos en <a href="#compromisos">Compromisos</a> y regístrales abonos. Te avisamos antes de cada fecha.</li>
+    <li><b>Revisa aquí tus avisos</b> y saca reportes en PDF o Excel en <a href="#reportes">Reportes</a>.</li></ol>`;
+const sortTx = l => [...l].sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0));
 V.inicio = () => {
-  const t0 = today(), mt = monthTotals(t0.getFullYear(), t0.getMonth());
-  const liquid = S.accounts.filter(a => !isCredit(a)).reduce((s, a) => s + balance(a), 0);
+  const t0 = today(), mt = monthTotals(t0.getFullYear(), t0.getMonth()), L = lay();
+  const cash = S.accounts.filter(a => !isCredit(a)), liquid = cash.reduce((s, a) => s + balance(a), 0);
   const credits = S.accounts.filter(isCredit);
   const debt = credits.reduce((s, a) => s + balance(a), 0);
   const avail = credits.filter(a => Number(a.limit)).reduce((s, a) => s + Number(a.limit) - balance(a), 0);
-  const al = alerts();
+  const al = alerts(), late = al.filter(a => a.sev === 'bad');
   const demo = S.accounts.some(a => a.demo);
   const mStart = ymd(new Date(t0.getFullYear(), t0.getMonth(), 1)), mEnd = ymd(new Date(t0.getFullYear(), t0.getMonth() + 1, 0));
-  const byCat = spentByCat(mStart, mEnd);
-  const late = al.filter(a => a.sev === 'bad');
+  const byCat = spentByCat(mStart, mEnd), f = monthFlow(t0.getFullYear(), t0.getMonth());
+  const txs = sortTx(S.txs), lastG = txs.find(t => t.type === 'gasto');
+  const sp = Object.fromEntries(byCat), over = S.budgets.filter(b => (sp[b.cat] || 0) > Number(b.amount));
+  const nextPay = credits.map(c => ({ c, ci: cardInfo(c) })).filter(x => x.ci.pngi > 0).sort((a, b) => a.ci.showDue - b.ci.showDue)[0];
+  const top = byCat[0] ? catById(byCat[0][0]) : null;
+  const catStrip = byCat.length && mt.out ? `<span class="strip">${byCat.slice(0, 5).map(([id, v]) => `<i style="width:${(v / mt.out * 100).toFixed(1)}%;background:${esc(catById(id).color)}"></i>`).join('')}</span>` : '';
+  const cashRows = cash.map(a => `<div class="row"><div class="ic" style="background:${esc(a.color || '#0f9d8a')}">${a.type === 'efectivo' ? '$' : 'D'}</div><div class="mid"><div class="t">${esc(a.name)}</div><div class="d">${a.type === 'efectivo' ? 'Efectivo' : a.type === 'cuenta' ? 'Cuenta' + (a.bank ? ' • ' + esc(a.bank) : '') : 'Débito' + (a.bank ? ' • ' + esc(a.bank) : '')}</div></div><div class="amt num">${money(balance(a))}</div></div>`).join('') || '<div class="empty">Agrega tu efectivo y tus cuentas de débito.<br><button class="btn sm" style="margin-top:8px" data-act="new-acc">Agregar cuenta</button></div>';
+  const cardRows = credits.length ? credits.map(c => { const ci = cardInfo(c); const u = Math.min(100, ci.use * 100); return `<a class="row click" href="#tarjetas/${esc(c.id)}" style="text-decoration:none;color:inherit;display:block"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(c.name)}</b><span class="num"><b>${money(ci.debt)}</b></span></div><div class="bar" style="margin:6px 0"><i class="${u > 70 ? 'bad' : u > 30 ? 'warn' : 'ok'}" style="width:${u.toFixed(1)}%"></i></div><div class="small mute" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>Corte ${fdateS(ci.nc)}</span><span>${ci.pngi > 0 ? 'Paga ' + money(ci.pngi) + ' antes del ' + fdateS(ci.showDue) : 'Sin saldo por pagar'}</span></div></a>`; }).join('') : '<div class="empty">Aún no tienes tarjetas.<br><button class="btn sm" style="margin-top:8px" data-act="new-card">Agregar tarjeta</button></div>';
+  const secs = [
+    L === 'mosaicos' ? { id: 'cuentas', grp: 'dinero', title: 'Dinero disponible', val: money(liquid), sub: cash.slice(0, 2).map(a => a.name + ' ' + money(balance(a))).join(' • ') || 'Agrega tu efectivo y débito', html: cashRows, wide: true, dark: true, href: '#cuentas', go: 'Ver cuentas' } : null,
+    { id: 'avisos', grp: 'hoy', title: 'Avisos', tab: 'Avisos', val: al.length ? String(al.length) : '0', sub: al.length ? al[0].title + ' • ' + whenTxt(al[0].date) : 'Todo al corriente', cls: late.length ? 'neg' : '', extra: late.length ? `<span class="chip bad">${late.length === 1 ? '1 urgente' : late.length + ' urgentes'}</span>` : '', html: al.length ? al.map(alertRow).join('') : '<div class="empty"><b>Todo al corriente</b>No hay pagos en los próximos ' + Math.max(...S.settings.alertDays, 0) + ' días.</div>', href: '#compromisos', go: 'Compromisos' },
+    credits.length || L !== 'mosaicos' ? { id: 'tarjetas', grp: 'dinero', title: 'Debes en tarjetas', val: money(debt), cls: debt > 0 ? 'acc' : '', sub: nextPay ? 'Paga ' + money(nextPay.ci.pngi) + ' antes del ' + fdateS(nextPay.ci.showDue) : credits.length ? 'Crédito libre ' + money(avail) : 'Sin tarjetas', html: cardRows, href: '#tarjetas', go: 'Ver tarjetas' } : null,
+    { id: 'gastos', grp: 'mes', title: 'Gastado en ' + MESES[t0.getMonth()].slice(0, 3).toLowerCase(), val: money(mt.out), sub: top && mt.out ? Math.round(byCat[0][1] / mt.out * 100) + '% en ' + top.name : 'Sin gastos este mes', extra: catStrip, html: catBars(byCat.slice(0, 6), mt.out), href: '#reportes', go: 'Reportes' },
+    S.txs.length || S.recs.length ? { id: 'flujo', grp: 'mes', title: 'Te queda libre', val: money(f.free), cls: f.free < 0 ? 'neg' : '', sub: 'Después de lo que falta pagar', html: '<p class="small mute" style="margin-top:0">Cuánto dinero te queda libre este mes después de tus gastos y de lo que todavía tienes que pagar.</p>' + flowRows(f), href: '#compromisos', go: 'Ingresos fijos' } : null,
+    S.budgets.length ? { id: 'presu', grp: 'mes', title: 'Presupuestos', val: over.length ? over.length + (over.length === 1 ? ' rebasado' : ' rebasados') : 'En orden', cls: over.length ? 'neg' : 'pos', sub: over.length ? catById(over[0].cat).name + ' +' + money((sp[over[0].cat] || 0) - over[0].amount) : S.budgets.length + ' del mes', html: budgetBars(), href: '#presupuestos', go: 'Editar' } : null,
+    { id: 'movs', grp: 'hoy', title: 'Último gasto', tab: 'Movimientos', val: lastG ? money(-lastG.amount, true) : '—', cls: lastG ? 'neg' : '', sub: lastG ? (lastG.desc || catById(lastG.cat).name) + ' • ' + whenTxt(parse(lastG.date)).toLowerCase() : 'Sin movimientos', html: (txs.length ? txs.slice(0, 6).map(txRow).join('') : '<div class="empty">Sin movimientos todavía.</div>') + (lastG ? '<div class="btns" style="margin-top:10px"><button class="btn sm" data-act="rep-last">Repetir último gasto</button></div>' : ''), href: '#movimientos', go: 'Ver todos' },
+    S.goals.length ? { id: 'metas', grp: 'dinero', title: 'Metas de ahorro', val: money(S.goals.reduce((s, g) => s + goalSaved(g), 0)), sub: S.goals.length + (S.goals.length === 1 ? ' meta' : ' metas'), html: S.goals.map(goalRow).join(''), href: '#metas', go: 'Ver todas' } : null,
+    L !== 'mosaicos' ? { id: 'cuentas', grp: 'dinero', title: 'Cuentas', val: money(liquid), html: cashRows, href: '#cuentas', go: 'Ver cuentas' } : null,
+    S.settings.hideGuide ? null : { id: 'guia', grp: 'hoy', title: '¿Cómo se usa?', tab: 'Ayuda', val: '5 pasos', sub: 'Toca para ver la guía', html: GUIDE + '<button class="btn sm" data-act="hideguide">Ya no mostrar</button>' }
+  ];
+  const hero = L === 'mosaicos' ? '' : `<section class="hero mini">
+    <div class="h1"><div class="k">Dinero disponible</div><div class="v num">${money(liquid)}</div></div>
+    <div><div class="k">Debes en tarjetas</div><div class="v2 num acc">${money(debt)}</div></div>
+    <div><div class="k">Gastado en ${MESES[t0.getMonth()].slice(0, 3).toLowerCase()}</div><div class="v2 num">${money(mt.out)}</div></div>
+  </section>`;
   return `
   ${demo ? `<div class="banner w"><div style="flex:1"><b>Estás viendo datos de ejemplo</b><span class="small">Bórralos cuando quieras empezar con los tuyos.</span></div><button class="btn sm" data-act="undemo">Borrar ejemplo</button></div>` : ''}
   ${late.length ? `<div class="banner"><div style="flex:1"><b>${late.length === 1 ? 'Tienes un pago urgente' : 'Tienes ' + late.length + ' pagos urgentes'}</b><span class="small">${esc(late[0].title)} • ${esc(whenTxt(late[0].date))}</span></div><a class="btn sm" href="${late[0].href}">Ver</a></div>` : ''}
-  <section class="hero">
-    <svg class="map" viewBox="0 0 200 200" fill="none" stroke="#fff" stroke-width="1.4"><path d="M10 150c30-40 60-10 90-40s40-70 90-60"/><path d="M10 170c35-35 70-5 100-35s50-65 85-55"/><path d="M10 130c25-45 55-20 85-50s40-60 95-55"/><path d="M10 110c20-40 50-30 80-55s45-50 100-45"/></svg>
-    <div><div class="k">Dinero disponible</div><div class="v num">${money(liquid)}</div><div class="s">Efectivo y débito</div></div>
-    <div><div class="k">Deuda en tarjetas</div><div class="v num acc">${money(debt)}</div><div class="s">Crédito disponible ${money(avail)}</div></div>
-    <div><div class="k">Gastado en ${MESES[t0.getMonth()]}</div><div class="v num">${money(mt.out)}</div><div class="s">Ingresos ${money(mt.inc)} • Balance ${money(mt.inc - mt.out, true)}</div></div>
-  </section>
   ${!S.accounts.length ? '<div class="sect">' + emptyStart() + '</div>' : ''}
-  ${flowCard()}
-  <div class="grid sect">
-    <div class="card"><h3>Próximos pagos y avisos <a href="#compromisos">Compromisos</a></h3>${al.length ? al.slice(0, 7).map(alertRow).join('') : '<div class="empty"><b>Todo al corriente</b>No hay pagos en los próximos ' + Math.max(...S.settings.alertDays, 0) + ' días.</div>'}</div>
-    <div class="card"><h3>Tarjetas de crédito <a href="#tarjetas">Ver todas</a></h3>${credits.length ? credits.map(c => { const ci = cardInfo(c); const u = Math.min(100, ci.use * 100); return `<a class="row click" href="#tarjetas/${esc(c.id)}" style="text-decoration:none;color:inherit;display:block"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(c.name)}</b><span class="num"><b>${money(ci.debt)}</b></span></div><div class="bar" style="margin:6px 0"><i class="${u > 70 ? 'bad' : u > 30 ? 'warn' : 'ok'}" style="width:${u.toFixed(1)}%"></i></div><div class="small mute" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>Corte ${fdateS(ci.nc)}</span><span>Límite de pago ${fdateS(ci.showDue)}</span></div></a>`; }).join('') : '<div class="empty">Aún no tienes tarjetas.<br><button class="btn sm" style="margin-top:8px" data-act="new-card">Agregar tarjeta</button></div>'}</div>
-  </div>
-  ${S.settings.hideGuide ? '' : `<div class="card sect guide"><h3>Cómo usar la app <button class="btn sm" data-act="hideguide">Ocultar</button></h3><ol>
-    <li><b>Da de alta dónde está tu dinero.</b> Tu efectivo y tus cuentas de débito en <a href="#cuentas">Cuentas</a>; tus tarjetas de crédito en <a href="#tarjetas">Tarjetas</a>. Solo una vez.</li>
-    <li><b>Cada vez que gastes, toca “+ Movimiento” → Gasto.</b> Escribe el monto, elige cómo pagaste (efectivo, transferencia, débito o crédito) y con qué tarjeta. Así se acumula el saldo de cada una.</li>
-    <li><b>Cuando pagues tu tarjeta de crédito, usa “Pago de tarjeta”.</b> Baja la deuda y no se cuenta como gasto otra vez.</li>
-    <li><b>Renta, servicios o préstamos:</b> créalos en <a href="#compromisos">Compromisos</a> y regístrales abonos. Te avisamos antes de cada fecha.</li>
-    <li><b>Revisa aquí tus avisos</b> y saca reportes en PDF o Excel en <a href="#reportes">Reportes</a>.</li></ol></div>`}
-  <div class="grid sect">
-    <div class="card"><h3>Gastos de ${MESES[t0.getMonth()]} por categoría <a href="#reportes">Reportes</a></h3>${catBars(byCat.slice(0, 6), mt.out)}</div>
-    <div class="card"><h3>Últimos movimientos <a href="#movimientos">Ver todos</a></h3>${S.txs.length ? [...S.txs].sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0)).slice(0, 6).map(txRow).join('') : '<div class="empty">Sin movimientos todavía.</div>'}${S.txs.some(t => t.type === 'gasto') ? '<div class="btns" style="margin-top:10px"><button class="btn sm" data-act="rep-last">Repetir último gasto</button></div>' : ''}</div>
-  </div>
-  ${S.budgets.length ? `<div class="card sect"><h3>Presupuestos del mes <a href="#presupuestos">Editar</a></h3>${budgetBars()}</div>` : ''}
-  ${S.goals.length ? `<div class="card sect"><h3>Metas de ahorro <a href="#metas">Ver todas</a></h3>${S.goals.map(goalRow).join('')}</div>` : ''}
-  <div class="card sect"><h3>Cuentas</h3>${S.accounts.filter(a => !isCredit(a)).map(a => `<div class="row"><div class="ic" style="background:${esc(a.color || '#0f9d8a')}">${a.type === 'efectivo' ? '$' : 'D'}</div><div class="mid"><div class="t">${esc(a.name)}</div><div class="d">${a.type === 'efectivo' ? 'Efectivo' : 'Débito' + (a.bank ? ' • ' + esc(a.bank) : '')}</div></div><div class="amt num">${money(balance(a))}</div></div>`).join('') || '<div class="empty">Agrega tu efectivo y tus cuentas de débito.<br><button class="btn sm" style="margin-top:8px" data-act="new-acc">Agregar cuenta</button></div>'}</div>`;
+  ${hero}
+  ${layoutSecs('inicio', secs, [['hoy', 'Hoy'], ['mes', 'Este mes'], ['dinero', 'Mi dinero']])}`;
 };
 
 let txFilter = { q: '', type: '', acc: '', month: '' };
@@ -553,8 +610,9 @@ V.movimientos = () => {
   const list = S.txs.filter(t => (!txFilter.type || (txFilter.type === 'retiro' ? t.kind === 'retiro' : t.type === txFilter.type)) && (!txFilter.acc || t.from === txFilter.acc || t.to === txFilter.acc) && (!txFilter.month || t.date.startsWith(txFilter.month)) && (!txFilter.q || (t.desc + ' ' + catById(t.cat).name).toLowerCase().includes(txFilter.q.toLowerCase())))
     .sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0));
   let groups = '', cur = '';
-  for (const t of list) { const k = t.date.slice(0, 7); if (k !== cur) { cur = k; const [y, m] = k.split('-'); groups += (groups ? '</div>' : '') + `<h3 style="margin:16px 0 6px;font-size:15px;text-transform:capitalize" class="mute">${MESES[+m - 1]} ${y}</h3><div class="card" style="padding:4px 16px">`; } groups += txRow(t); }
-  if (groups) groups += '</div>';
+  let day = '';
+  for (const t of list) { const k = t.date.slice(0, 7); if (k !== cur) { cur = k; day = ''; const [y, m] = k.split('-'); groups += (groups ? '</div></div>' : '') + `<h3 class="mhd">${MESES[+m - 1]} ${y}</h3><div>`; } if (t.date !== day) { groups += (day ? '</div>' : '') + `<div class="dhd">${esc(fdayW(t.date))}</div><div class="card dcard">`; day = t.date; } groups += txRow(t); }
+  if (groups) groups += '</div></div>';
   return `<div class="ph"><h2>Movimientos</h2><button class="btn p" data-act="new-tx">+ Nuevo</button></div>
   <p class="help">Aquí queda todo lo que registras: gastos, ingresos, pagos a tarjetas, abonos y transferencias. Toca uno para corregirlo o borrarlo. Usa los filtros para buscar por cuenta, tipo o mes.</p>
   <div class="filters"><input type="search" id="fq" placeholder="Buscar descripción o categoría" value="${esc(txFilter.q)}" aria-label="Buscar">
@@ -568,13 +626,7 @@ function ccVisual(c) {
   const col = c.color || '#13242e';
   return `<div class="cc" style="background:linear-gradient(135deg,${esc(col)},color-mix(in srgb,${esc(col)} 55%,#000))"><div class="b"><span>${esc(c.bank || 'Banco')}</span><span style="font-size:13px;opacity:.9">${esc(c.cardType || '')}</span></div><div class="chipx"></div><div class="n">•••• •••• •••• ${esc(c.last4 || '0000')}</div><div class="bt"><span>${esc(c.product || c.name)}</span><b style="font-size:15px">${esc(c.network || '')}</b></div></div>`;
 }
-V.tarjetas = () => {
-  const cs = S.accounts.filter(isCredit), im = installments().active.length;
-  const TT = cs.length ? [['todas', 'Todas', cs.length], ...cs.map(c => [c.id, c.name]), ['mens', 'Mensualidades', im]] : null, tt = TT ? tabOf('tarjetas', TT) : 'todas';
-  return `<div class="ph"><h2>Tarjetas de crédito</h2><div class="btns"><a class="btn" href="#guia">Cómo funcionan</a><button class="btn p" data-act="new-card">+ Tarjeta</button></div></div>
-  <p class="help">Da de alta cada tarjeta de crédito con su día de corte y su día límite de pago; la app te avisa antes de cada fecha. Cuando registres un gasto con “Tarjeta de crédito” se suma a su deuda; cuando le pagues usa “Registrar pago”. Aquí ves cuánto pagar para no generar intereses, el mínimo y la fecha límite.</p>
-  ${TT ? tabBar('tarjetas', TT, tt) : ''}
-  ${cs.length ? cs.filter(c => tt === 'todas' || tt === c.id).map(c => {
+function cardDetail(c) {
     const ci = cardInfo(c), u = Math.min(100, ci.use * 100), dd = diffDays(ci.showDue, today());
     const st = ci.late ? '<span class="chip bad">Pago vencido</span>' : ci.exig <= 0 ? '<span class="chip ok">Sin saldo al corte</span>' : ci.paidFull ? '<span class="chip ok">Pagado para no generar intereses</span>' : ci.payAfter >= ci.minimo ? `<span class="chip warn" style="white-space:normal">Mínimo cubierto • faltan ${dd} días para liquidar sin intereses</span>` : `<span class="chip ${dd <= 3 ? 'bad' : 'acc'}">Faltan ${dd} días para pagar</span>`;
     return `<div class="card sect" data-card="${esc(c.id)}"><div class="ccwrap">${ccVisual(c)}<div>
@@ -595,8 +647,29 @@ V.tarjetas = () => {
         ${c.rate || c.cat ? '' : '<!--'}<span>Tasa anual ${esc(c.rate || '—')}% • CAT ${esc(c.cat || '—')}% sin IVA${c.annualFee ? ' • Anualidad ' + money(c.annualFee) : ''}${c.lateFee ? ' • Pago tardío ' + money(c.lateFee) + ' + IVA' : ''}</span>${c.rate || c.cat ? '' : '-->'}
         ${ci.exig > ci.minimo && c.rate ? `<span>Si solo pagas el mínimo, pagarías aprox. <b class="neg">${money(ci.interestIfMin)}</b> de intereses con IVA el próximo mes.</span>` : ''}
       </div></div></div></div>`;
-  }).join('') : `<div class="card empty"><b>No tienes tarjetas registradas</b>Agrega una tarjeta con su día de corte y su día límite de pago para que la app te avise.<br><button class="btn p" style="margin-top:12px" data-act="new-card">Agregar tarjeta de crédito</button></div>`}
-  ${tt === 'mens' ? installmentsCard() : tt === 'todas' ? (im ? installmentsCard() : '') : installmentsCard(tt)}`;
+}
+V.tarjetas = () => {
+  const cs = S.accounts.filter(isCredit), inst = installments(), im = inst.active.length, L = lay();
+  const head = `<div class="ph"><h2>Tarjetas de crédito</h2><div class="btns"><a class="btn" href="#guia">Cómo funcionan</a><button class="btn p" data-act="new-card">+ Tarjeta</button></div></div>
+  <p class="help">Da de alta cada tarjeta de crédito con su día de corte y su día límite de pago; la app te avisa antes de cada fecha. Cuando registres un gasto con “Tarjeta de crédito” se suma a su deuda; cuando le pagues usa “Registrar pago”. Aquí ves cuánto pagar para no generar intereses, el mínimo y la fecha límite.</p>`;
+  if (!cs.length) return head + `<div class="card empty"><b>No tienes tarjetas registradas</b>Agrega una tarjeta con su día de corte y su día límite de pago para que la app te avise.<br><button class="btn p" style="margin-top:12px" data-act="new-card">Agregar tarjeta de crédito</button></div>` + installmentsCard();
+  if (L !== 'pestanas') {
+    const info = cs.map(c => ({ c, ci: cardInfo(c) })), debt = info.reduce((x, y) => x + y.ci.debt, 0);
+    const line = info.reduce((x, y) => x + (Number(y.ci.line) || 0), 0), avail = info.filter(y => y.ci.line).reduce((x, y) => x + y.ci.avail, 0);
+    const mk = Object.keys(inst.months).sort()[0], mTot = mk ? Object.values(inst.months[mk]).reduce((x, y) => x + y, 0) : 0;
+    const nc = [...info].sort((x, y) => x.ci.nc - y.ci.nc)[0];
+    const secs = info.map(({ c, ci }) => ({ id: c.id, title: c.name + (c.last4 ? ' •••• ' + c.last4 : ''), val: money(ci.debt), sub: ci.late ? 'Pago vencido' : ci.pngi > 0 ? 'Paga ' + money(ci.pngi) + ' antes del ' + fdateS(ci.showDue) + ' • ' + whenTxt(ci.showDue).toLowerCase() : 'Sin saldo por pagar este mes', cls: ci.late ? 'neg' : '', wide: true, bg: c.color || 'var(--band)', html: cardDetail(c) }));
+    secs.push({ id: 'total', title: 'Debes en total', val: money(debt), cls: 'acc', sub: 'En ' + cs.length + (cs.length === 1 ? ' tarjeta' : ' tarjetas'), html: info.map(({ c, ci }) => `<div class="row"><div class="mid"><div class="t">${esc(c.name)}</div><div class="d">${ci.pngi > 0 ? 'Para no generar intereses ' + money(ci.pngi) : 'Sin saldo por pagar'}</div></div><b class="num">${money(ci.debt)}</b></div>`).join('') });
+    if (line) secs.push({ id: 'libre', title: 'Crédito libre', val: money(avail), sub: 'De ' + money(line) + ' de línea', html: info.filter(y => y.ci.line).map(({ c, ci }) => `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(c.name)}</b><span class="num">${money(ci.avail)} libres</span></div><div class="bar" style="margin-top:6px"><i class="${ci.use > .7 ? 'bad' : ci.use > .3 ? 'warn' : 'ok'}" style="width:${Math.min(100, ci.use * 100).toFixed(1)}%"></i></div><div class="small mute">Usas ${Math.round(ci.use * 100)}% de ${money(ci.line)}</div></div>`).join('') });
+    secs.push({ id: 'mens', title: 'Mensualidades', val: money(mTot), sub: im ? 'Al mes • ' + im + (im === 1 ? ' compra a meses' : ' compras a meses') : 'Sin compras a meses', html: installmentsCard() });
+    secs.push({ id: 'corte', title: 'Próximo corte', val: fdateS(nc.ci.nc), sub: nc.c.name + ' • ' + whenTxt(nc.ci.nc).toLowerCase(), html: info.map(({ c, ci }) => `<div class="row"><div class="mid"><div class="t">${esc(c.name)}</div><div class="d">Corte el día ${esc(c.cutDay)} • pago límite el día ${esc(dueDayOf(c))}</div></div><div style="text-align:right"><b>${fdateS(ci.nc)}</b><div class="small mute">límite ${fdateS(ci.showDue)}</div></div></div>`).join('') });
+    return head + layoutSecs('tarjetas', secs);
+  }
+  const TT = [...cs.map(c => [c.id, c.name]), ['mens', 'Mensualidades', im]], tt = tabOf('tarjetas', TT);
+  return `${head}
+  ${tabBar('tarjetas', TT, tt)}
+  <div class="tcompact">${cs.filter(c => tt === c.id).map(cardDetail).join('')}</div>
+  ${tt === 'mens' ? installmentsCard() : installmentsCard(tt)}`;
 };
 
 function installments() {
@@ -645,17 +718,39 @@ V.cuentas = () => {
   <p class="small mute">Toca una cuenta para editarla. En tarjetas de crédito el saldo negativo es lo que debes.</p>`;
 };
 
+function billRowM(b) { const t0 = today(); const due = billNextDue(b); const paid = billPaidIn(b, t0.getFullYear(), t0.getMonth()); const ok = paid >= Number(b.amount) - 0.5; return `<div class="row" data-bill="${esc(b.id)}"><div class="ic" style="background:${esc(catById(b.cat).color)}">${esc(catById(b.cat).name.slice(0, 2))}</div><div class="mid"><div class="t">${esc(b.name)}</div><div class="d">Día ${esc(b.day)} de cada mes • ${money(b.amount)}${b.auto && acc(b.autoAcc) ? ' • automático con ' + esc(acc(b.autoAcc).name) : ''}</div></div><div style="display:grid;gap:4px;justify-items:end">${ok ? '<span class="chip ok">Pagado este mes</span>' : `<span class="chip ${diffDays(due, t0) <= 3 ? 'bad' : 'acc'}">${esc(whenTxt(due))}</span>`}<div class="btns"><button class="btn sm" data-act="abono" data-id="${esc(b.id)}">${ok ? 'Abonar' : 'Pagar'}</button><button class="btn sm" data-act="edit-bill" data-id="${esc(b.id)}" aria-label="Editar">Editar</button></div></div></div>`; }
+function billRowD(b) { const ab = billAbonos(b), tot = Number(b.amount) || 0, p = tot ? Math.min(100, ab / tot * 100) : 0; return `<div class="row" data-bill="${esc(b.id)}" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><div class="mid"><div class="t">${esc(b.name)}</div><div class="d">${b.due ? 'Fecha límite ' + fdate(b.due) : 'Sin fecha límite'}${b.who ? ' • ' + esc(b.who) : ''}</div></div><div class="btns"><button class="btn sm p" data-act="abono" data-id="${esc(b.id)}">Abonar</button><button class="btn sm" data-act="edit-bill" data-id="${esc(b.id)}">Editar</button></div></div><div class="bar" style="margin:8px 0 4px"><i class="ok" style="width:${p.toFixed(1)}%"></i></div><div class="small" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>Abonado <b class="num">${money(ab)}</b> de ${money(tot)}</span><span>Resta <b class="num">${money(Math.max(0, tot - ab))}</b></span></div>${S.txs.filter(t => t.billId === b.id).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 4).map(t => `<div class="small mute num">${fdate(t.date)} • ${money(t.amount)} • ${esc(acc(t.from)?.name || '')}</div>`).join('')}</div>`; }
+function recRow(r) { const tm = today(); const got = recDates(r, tm.getFullYear(), tm.getMonth()).filter(d => S.txs.some(t => t.autoKey === r.id + '|' + d)).length, all = recDates(r, tm.getFullYear(), tm.getMonth()).length; return `<div class="row click" data-act="edit-rec" data-id="${esc(r.id)}"><div class="ic" style="background:${esc(catById(r.cat || 'in_sueldo').color)}">$</div><div class="mid"><div class="t">${esc(r.name)}</div><div class="d">${(r.days || []).map(d => 'día ' + d).join(' y ')} • ${esc(acc(r.acct)?.name || 'sin cuenta')}${r.auto === false ? ' • manual' : ' • automático'}</div></div><div style="display:grid;justify-items:end;gap:4px"><b class="num pos">${money(r.amount)}</b><span class="chip ${got >= all ? 'ok' : ''}">${got} de ${all} este mes</span></div></div>`; }
 V.compromisos = () => {
   const rec = S.bills.filter(b => b.kind !== 'deuda'), deu = S.bills.filter(b => b.kind === 'deuda'), t0 = today();
   const CT = [['mensuales', 'Pagos mensuales', rec.length], ['deudas', 'Abonos y deudas', deu.length], ['ingresos', 'Ingresos fijos', S.recs.length]], ct = tabOf('comp', CT);
+  if (lay() !== 'pestanas') {
+    const mos = lay() === 'mosaicos', y = t0.getFullYear(), m = t0.getMonth();
+    const st = rec.map(b => { const paid = billPaidIn(b, y, m), rest = Number(b.amount) - paid; return { b, due: billNextDue(b), ok: rest <= 0.5, rest }; }).sort((a, b) => a.due - b.due);
+    const pend = st.filter(x => !x.ok), pendTot = pend.reduce((a, x) => a + x.rest, 0), recTot = S.recs.reduce((a, r) => a + (Number(r.amount) || 0) * ((r.days || [1]).length), 0);
+    const empty = (t, d) => `<div class="empty"><b>${t}</b>${d}</div>`;
+    const secs = mos ? [
+      { id: 'pend', title: 'Por pagar este mes', val: money(pendTot), sub: pend.length ? pend.length + (pend.length === 1 ? ' pago' : ' pagos') + ' • el próximo es ' + pend[0].b.name + ' ' + whenTxt(pend[0].due).toLowerCase() : 'Todo pagado este mes', wide: true, dark: true, html: pend.length ? pend.map(x => billRowM(x.b)).join('') : empty('Todo pagado', 'No te falta ningún pago mensual este mes.') },
+      ...st.map(({ b, due, ok }) => ({ id: b.id, title: b.name, val: money(b.amount), cls: ok ? 'pos' : '', sub: ok ? 'Pagado este mes' : fdateS(due) + ' • ' + whenTxt(due).toLowerCase(), extra: !ok && diffDays(due, t0) <= 3 ? '<span class="chip bad">Pronto</span>' : '', html: billRowM(b) })),
+      ...deu.map(b => { const rest = Math.max(0, (Number(b.amount) || 0) - billAbonos(b)); return { id: b.id, title: b.name, val: money(rest), sub: (b.due ? 'Vence ' + fdateS(b.due) + ' • ' : '') + 'abonado ' + money(billAbonos(b)), html: billRowD(b) }; }),
+      { id: 'ing', title: 'Ingresos fijos', val: S.recs.length ? money(recTot) : '—', cls: S.recs.length ? 'pos' : '', sub: S.recs.length ? 'Al mes • ' + S.recs.length + (S.recs.length === 1 ? ' ingreso' : ' ingresos') : 'Agrega tu sueldo', html: (S.recs.length ? S.recs.map(recRow).join('') : empty('Sin ingresos fijos', 'Por ejemplo: Sueldo $12,000 los días 15 y 30.')) + '<button class="btn sm p" style="margin-top:10px" data-act="new-rec">+ Ingreso fijo</button>' }
+    ] : [
+      { id: 'mensuales', title: 'Pagos mensuales', val: pend.length ? money(pendTot) + ' por pagar' : rec.length ? 'Al corriente' : '0', html: rec.length ? rec.map(billRowM).join('') : empty('Sin pagos mensuales', 'Renta, luz, internet, colegiaturas…') },
+      { id: 'deudas', title: 'Abonos y deudas', val: money(deu.reduce((a, b) => a + Math.max(0, (Number(b.amount) || 0) - billAbonos(b)), 0)), html: deu.length ? deu.map(billRowD).join('') : empty('Sin deudas', 'Préstamos o compras que pagas con abonos.') },
+      { id: 'ingresos', title: 'Ingresos fijos', val: money(recTot), cls: 'pos', html: (S.recs.length ? S.recs.map(recRow).join('') : empty('Sin ingresos fijos', 'Por ejemplo: Sueldo $12,000 los días 15 y 30.')) + '<button class="btn sm p" style="margin-top:10px" data-act="new-rec">+ Ingreso fijo</button>' }
+    ];
+    return `<div class="ph"><h2>Compromisos</h2><button class="btn p" data-act="new-bill">+ Compromiso</button></div>
+  <p class="help">Pagos que se repiten cada mes (renta, luz, internet, Netflix, colegiaturas), gastos o deudas que vas pagando con abonos, y tus ingresos fijos. Si marcas un pago mensual como automático, se registra solo en su día con la cuenta o tarjeta que elijas.</p>
+  ${layoutSecs('comp', secs)}`;
+  }
   return `<div class="ph"><h2>Compromisos</h2>${ct === 'ingresos' ? '<button class="btn p" data-act="new-rec">+ Ingreso fijo</button>' : '<button class="btn p" data-act="new-bill">+ Compromiso</button>'}</div>
   <p class="help">Pagos que se repiten cada mes (renta, luz, internet, Netflix, colegiaturas) y gastos o deudas que vas pagando con abonos. Si marcas un pago mensual como automático, se registra solo en su día con la cuenta o tarjeta que elijas.</p>
   ${tabBar('comp', CT, ct)}
-  ${ct === 'mensuales' ? `<div class="card"><h3>Pagos mensuales</h3>${rec.length ? rec.map(b => { const due = billNextDue(b); const paid = billPaidIn(b, t0.getFullYear(), t0.getMonth()); const ok = paid >= Number(b.amount) - 0.5; return `<div class="row" data-bill="${esc(b.id)}"><div class="ic" style="background:${esc(catById(b.cat).color)}">${esc(catById(b.cat).name.slice(0, 2))}</div><div class="mid"><div class="t">${esc(b.name)}</div><div class="d">Día ${esc(b.day)} de cada mes • ${money(b.amount)}${b.auto && acc(b.autoAcc) ? ' • automático con ' + esc(acc(b.autoAcc).name) : ''}</div></div><div style="display:grid;gap:4px;justify-items:end">${ok ? '<span class="chip ok">Pagado este mes</span>' : `<span class="chip ${diffDays(due, t0) <= 3 ? 'bad' : 'acc'}">${esc(whenTxt(due))}</span>`}<div class="btns"><button class="btn sm" data-act="abono" data-id="${esc(b.id)}">${ok ? 'Abonar' : 'Pagar'}</button><button class="btn sm" data-act="edit-bill" data-id="${esc(b.id)}" aria-label="Editar">Editar</button></div></div></div>`; }).join('') : '<div class="empty">Sin pagos mensuales.</div>'}</div>` : ''}
-  ${ct === 'deudas' ? `<div class="card"><h3>Gastos con abonos y deudas</h3>${deu.length ? deu.map(b => { const ab = billAbonos(b), tot = Number(b.amount) || 0, p = tot ? Math.min(100, ab / tot * 100) : 0; return `<div class="row" data-bill="${esc(b.id)}" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><div class="mid"><div class="t">${esc(b.name)}</div><div class="d">${b.due ? 'Fecha límite ' + fdate(b.due) : 'Sin fecha límite'}${b.who ? ' • ' + esc(b.who) : ''}</div></div><div class="btns"><button class="btn sm p" data-act="abono" data-id="${esc(b.id)}">Abonar</button><button class="btn sm" data-act="edit-bill" data-id="${esc(b.id)}">Editar</button></div></div><div class="bar" style="margin:8px 0 4px"><i class="ok" style="width:${p.toFixed(1)}%"></i></div><div class="small" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>Abonado <b class="num">${money(ab)}</b> de ${money(tot)}</span><span>Resta <b class="num">${money(Math.max(0, tot - ab))}</b></span></div>${S.txs.filter(t => t.billId === b.id).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 4).map(t => `<div class="small mute num">${fdate(t.date)} • ${money(t.amount)} • ${esc(acc(t.from)?.name || '')}</div>`).join('')}</div>`; }).join('') : '<div class="empty">Sin gastos a abonos.</div>'}</div>` : ''}
+  ${ct === 'mensuales' ? `<div class="card"><h3>Pagos mensuales</h3>${rec.length ? rec.map(billRowM).join('') : '<div class="empty">Sin pagos mensuales.</div>'}</div>` : ''}
+  ${ct === 'deudas' ? `<div class="card"><h3>Gastos con abonos y deudas</h3>${deu.length ? deu.map(billRowD).join('') : '<div class="empty">Sin gastos a abonos.</div>'}</div>` : ''}
   ${ct === 'ingresos' ? `<div class="card"><h3>Ingresos fijos</h3>
    <p class="help">Tu sueldo u otros ingresos que llegan en días fijos. Se registran solos en la cuenta que elijas y cuentan en el flujo del mes de Inicio.</p>
-   ${S.recs.length ? S.recs.map(r => { const tm = today(); const got = recDates(r, tm.getFullYear(), tm.getMonth()).filter(d => S.txs.some(t => t.autoKey === r.id + '|' + d)).length, all = recDates(r, tm.getFullYear(), tm.getMonth()).length; return `<div class="row click" data-act="edit-rec" data-id="${esc(r.id)}"><div class="ic" style="background:${esc(catById(r.cat || 'in_sueldo').color)}">$</div><div class="mid"><div class="t">${esc(r.name)}</div><div class="d">${(r.days || []).map(d => 'día ' + d).join(' y ')} • ${esc(acc(r.acct)?.name || 'sin cuenta')}${r.auto === false ? ' • manual' : ' • automático'}</div></div><div style="display:grid;justify-items:end;gap:4px"><b class="num pos">${money(r.amount)}</b><span class="chip ${got >= all ? 'ok' : ''}">${got} de ${all} este mes</span></div></div>`; }).join('') : '<div class="empty"><b>Sin ingresos fijos</b>Por ejemplo: Sueldo $12,000 los días 15 y 30.</div>'}</div>` : ''}`;
+   ${S.recs.length ? S.recs.map(recRow).join('') : '<div class="empty"><b>Sin ingresos fijos</b>Por ejemplo: Sueldo $12,000 los días 15 y 30.</div>'}</div>` : ''}`;
 };
 
 function budgetBars() {
@@ -679,8 +774,11 @@ function goalRow(g) {
 V.metas = () => `<div class="ph"><h2>Metas de ahorro</h2><button class="btn p" data-act="new-goal">+ Meta</button></div>
   <p class="help">Junta dinero para algo en específico: un viaje, un fondo de emergencia, un enganche. Cada vez que apartes dinero toca “Aportar”; si sacas, “Retirar”. Si le pones fecha, te decimos cuánto apartar al mes.</p>
   <div class="card">${S.goals.length ? S.goals.map(goalRow).join('') : '<div class="empty"><b>Sin metas todavía</b>Por ejemplo: Fondo de emergencia $30,000 para diciembre.</div>'}</div>`;
-V.mas = () => `<div class="ph"><h2>Más</h2></div><div class="card more-list">
-  ${[['reportes', 'Reportes', 'Resumen por periodo, PDF y Excel'], ['compromisos', 'Compromisos', 'Pagos mensuales y gastos con abonos'], ['claves', 'Contraseñas', 'Accesos de Netflix, GitHub y más, cifrados'], ['presupuestos', 'Presupuestos', 'Topes mensuales por categoría'], ['metas', 'Metas de ahorro', 'Viajes, fondo de emergencia y más'], ['cuentas', 'Cuentas', 'Efectivo, débito y crédito'], ['guia', 'Guía de tarjetas', 'Corte, fecha límite, mínimo, CAT e intereses'], ['ajustes', 'Configuración', 'Temas, letra, calendario, avisos y respaldo']].map(([k, n, d]) => `<a href="#${k}">${svg(k)}<span>${n}<small>${d}</small></span></a>`).join('')}</div>`;
+const MAS = [['reportes', 'Reportes', 'Resumen por periodo, PDF y Excel'], ['compromisos', 'Compromisos', 'Pagos mensuales y gastos con abonos'], ['claves', 'Contraseñas', 'Accesos de Netflix, GitHub y más, cifrados'], ['presupuestos', 'Presupuestos', 'Topes mensuales por categoría'], ['metas', 'Metas de ahorro', 'Viajes, fondo de emergencia y más'], ['cuentas', 'Cuentas', 'Efectivo, débito y crédito'], ['guia', 'Guía de tarjetas', 'Corte, fecha límite, mínimo, CAT e intereses'], ['ajustes', 'Configuración', 'Diseño, temas, letra, avisos y respaldo']];
+V.mas = () => lay() === 'mosaicos'
+  ? `<div class="ph"><h2>Más</h2></div><div class="tiles mas">${MAS.map(([k, n, d]) => `<a class="tile" href="#${k}">${svg(k)}<span class="tn">${n}</span><span class="ts">${d}</span></a>`).join('')}</div>`
+  : `<div class="ph"><h2>Más</h2></div><div class="card more-list">
+  ${MAS.map(([k, n, d]) => `<a href="#${k}">${svg(k)}<span>${n}<small>${d}</small></span></a>`).join('')}</div>`;
 
 /* ---------- calendario ---------- */
 let calRef = today(), calSel = today(), calMode = 'mes';
@@ -759,16 +857,28 @@ function repData() {
 const typeName = t => ({ gasto: 'Gasto', ingreso: 'Ingreso', pago: 'Pago de tarjeta', transfer: 'Transferencia', abono: 'Abono', retiro: 'Retiro de efectivo' }[t] || t);
 V.reportes = () => {
   const r = repData();
-  return `<div class="ph"><h2>Reportes</h2><div class="btns"><button class="btn p" data-act="pdf">Descargar PDF</button><button class="btn p" data-act="xlsx">Descargar Excel</button></div></div>
+  return `<div class="ph"><h2>Reportes</h2><div class="btns"><button class="btn p" data-act="pdf" aria-label="Descargar PDF">PDF</button><button class="btn p" data-act="xlsx" aria-label="Descargar Excel">Excel</button></div></div>
   <p class="help">Elige un periodo para ver cuánto entró, cuánto gastaste y en qué. Los pagos a tarjetas se muestran aparte para no contar dos veces la misma compra. Descarga el reporte en PDF o Excel.</p>
   <div class="filters"><div class="seg fill" style="flex:1 1 360px">${[['mes', 'Este mes'], ['ant', 'Mes anterior'], ['anio', 'Este año'], ['rango', 'Rango']].map(([v, n]) => `<button class="${rep.p === v ? 'on' : ''}" data-act="rep-p" data-v="${v}">${n}</button>`).join('')}</div>
   ${rep.p === 'rango' ? `<input type="date" id="rfrom" value="${esc(r.from)}" aria-label="Desde" style="flex:0 1 180px"><input type="date" id="rto" value="${esc(r.to)}" aria-label="Hasta" style="flex:0 1 180px">` : ''}</div>
   <h3 style="text-transform:capitalize;font-size:20px;margin:6px 0 12px">${esc(r.label)}</h3>
-  <div class="kv"><div><span>Ingresos</span><b class="pos">${money(r.inc)}</b></div><div><span>Gastos</span><b class="neg">${money(r.out)}</b></div><div><span>Balance</span><b>${money(r.inc - r.out, true)}</b></div><div><span>Pagos a tarjetas</span><b>${money(r.pay)}</b></div><div><span>Movimientos</span><b>${r.txs.length}</b></div></div>
-  <div class="grid sect"><div class="card"><h3>Gastos por categoría</h3>${catBars(r.byCat, r.out)}</div>
-  <div class="card"><h3>Gastos por cuenta o tarjeta</h3>${r.byAcc.length ? r.byAcc.map(([id, v]) => `<div class="row"><div class="mid"><div class="t">${esc(acc(id)?.name || '—')}</div></div><b class="num">${money(v)}</b></div>`).join('') : '<div class="empty">Sin gastos.</div>'}</div></div>
-  <div class="card sect"><h3>Detalle</h3>${r.txs.length ? `<table class="stack"><thead><tr><th>Fecha</th><th>Tipo</th><th>Descripción</th><th>Categoría</th><th>Forma de pago</th><th class="r">Monto</th></tr></thead><tbody>${r.txs.map(t => `<tr><td class="num">${fdateS(t.date)}</td><td>${typeName(t.kind === 'retiro' ? 'retiro' : t.type)}</td><td>${esc(t.desc || '')}</td><td>${esc(t.cat ? catById(t.cat).name : '')}</td><td>${esc([METHODS[methodOf(t)] && t.type !== 'transfer' ? METHODS[methodOf(t)] : '', acc(t.from)?.name || acc(t.to)?.name || ''].filter(Boolean).join(' • '))}</td><td class="r num">${money(t.amount)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Sin movimientos en el periodo.</div>'}</div>`;
+  ${repSecs(r)}`;
 };
+function repSecs(r) {
+  const L = lay(), txs = sortTx(r.txs), inc = txs.filter(t => t.type === 'ingreso'), out = txs.filter(t => t.type === 'gasto' || t.type === 'abono');
+  const top = r.byCat[0] ? catById(r.byCat[0][0]) : null, ta = r.byAcc[0];
+  const strip = r.byCat.length && r.out ? `<span class="strip">${r.byCat.slice(0, 5).map(([id, v]) => `<i style="width:${(v / r.out * 100).toFixed(1)}%;background:${esc(catById(id).color)}"></i>`).join('')}</span>` : '';
+  const rows = l => l.length ? l.map(txRow).join('') : '<div class="empty">Sin movimientos en este periodo.</div>';
+  const secs = [
+    L === 'mosaicos' ? { id: 'entro', title: 'Entró', val: money(r.inc), cls: 'pos', sub: inc.length + (inc.length === 1 ? ' ingreso' : ' ingresos'), html: rows(inc) } : null,
+    L === 'mosaicos' ? { id: 'gasto', title: 'Gastaste', val: money(r.out), cls: 'neg', sub: out.length + (out.length === 1 ? ' gasto' : ' gastos'), html: rows(out) } : null,
+    { id: 'cat', tab: 'Categorías', title: 'En qué gastaste', val: top ? money(r.byCat[0][1]) : money(0), sub: top ? Math.round(r.byCat[0][1] / (r.out || 1) * 100) + '% en ' + top.name + ' • ' + r.byCat.length + ' categorías' : 'Sin gastos', wide: true, extra: strip, html: catBars(r.byCat, r.out) },
+    L === 'mosaicos' ? { id: 'bal', title: 'Balance', val: money(r.inc - r.out, true), cls: r.inc - r.out < 0 ? 'neg' : 'pos', sub: 'Pagos a tarjetas ' + money(r.pay), html: `<div class="frow"><span>Entró</span><b class="num pos">${money(r.inc)}</b></div><div class="frow"><span>Gastaste</span><b class="num neg">${money(r.out)}</b></div><div class="frow"><span>Pagos a tarjetas (aparte)</span><b class="num">${money(r.pay)}</b></div><div class="frow tot"><span>Balance</span><b class="num">${money(r.inc - r.out, true)}</b></div>` } : null,
+    { id: 'cta', tab: 'Cuentas', title: 'Con qué pagaste', val: ta ? esc(acc(ta[0])?.name || '—') : '—', sub: ta ? money(ta[1]) + ' • ' + r.byAcc.length + (r.byAcc.length === 1 ? ' cuenta' : ' cuentas') : 'Sin gastos', html: r.byAcc.length ? r.byAcc.map(([id, v]) => `<div class="row"><div class="mid"><div class="t">${esc(acc(id)?.name || '—')}</div></div><b class="num">${money(v)}</b></div>`).join('') : '<div class="empty">Sin gastos.</div>' },
+    { id: 'det', tab: 'Detalle', title: 'Cada movimiento', val: String(r.txs.length), sub: 'Toca para ver la lista', html: rows(txs) }
+  ];
+  return (L === 'mosaicos' ? '' : `<div class="kv"><div><span>Ingresos</span><b class="pos">${money(r.inc)}</b></div><div><span>Gastos</span><b class="neg">${money(r.out)}</b></div><div><span>Balance</span><b>${money(r.inc - r.out, true)}</b></div><div><span>Pagos a tarjetas</span><b>${money(r.pay)}</b></div></div>`) + layoutSecs('reportes', secs);
+}
 
 /* ---------- guía ---------- */
 V.guia = () => `<div class="ph"><h2>Cómo funcionan las tarjetas de crédito</h2></div>
@@ -791,10 +901,11 @@ V.ajustes = () => {
   const P = {
     seguridad: () => secCard(),
     apariencia: () => `<div class="card sect"><h3>Apariencia</h3>
+   <div class="setrow"><div><b>Diseño de pantallas</b><span class="small mute">Cómo se agrupa la información para no subir y bajar tanto.</span></div><div class="opt lay" style="flex-basis:100%">${LAYOUTS.map(([v, n, d]) => `<button class="${lay() === v ? 'on' : ''}" data-act="set" data-k="layout" data-v="${v}" aria-pressed="${lay() === v}">${layThumb(v)}<b>${n}</b><span class="small mute">${d}</span></button>`).join('')}</div></div>
    <div class="setrow"><div><b>Tema de color</b><span class="small mute">Elige una combinación o tu propio color.</span></div><div class="sw" style="flex-basis:100%">${swatch}<label class="btn sm" style="position:relative;${st.theme === 'custom' ? 'border-color:var(--acc)' : ''}">Mi color <input type="color" id="customAcc" value="${esc(st.customAcc || '#d6127e')}" style="width:28px;height:28px;border:0;padding:0;background:none"></label></div></div>
    <div class="setrow"><div><b>Modo</b></div><div class="seg">${[['auto', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro']].map(([v, n]) => `<button class="${st.mode === v ? 'on' : ''}" data-act="set" data-k="mode" data-v="${v}">${n}</button>`).join('')}</div></div>
    <div class="setrow"><div><b>Tipografía</b></div><div class="opt" style="flex-basis:100%">${FONTS.map(f => `<button class="${st.font === f.id ? 'on' : ''}" data-act="set" data-k="font" data-v="${f.id}" style="font-family:${f.g ? `'${f.id}',` : ''}system-ui;font-size:17px">${f.name}<br><span class="small mute">$1,234.50</span></button>`).join('')}</div></div>
-   <div class="setrow"><div><b>Tamaño de letra</b></div><div class="seg">${[[14, 'Chica'], [16, 'Normal'], [18, 'Grande']].map(([v, n]) => `<button class="${+st.size === v ? 'on' : ''}" data-act="set" data-k="size" data-v="${v}">${n}</button>`).join('')}</div></div>
+   <div class="setrow"><div><b>Tamaño de letra</b></div><div class="seg">${[[15, 'Chica'], [17, 'Normal'], [19, 'Grande']].map(([v, n]) => `<button class="${+st.size === v ? 'on' : ''}" data-act="set" data-k="size" data-v="${v}">${n}</button>`).join('')}</div></div>
    <div class="setrow"><div><b>Guía “Cómo usar la app” en Inicio</b></div><div class="seg">${[[false, 'Mostrar'], [true, 'Ocultar']].map(([v, n]) => `<button class="${!!st.hideGuide === v ? 'on' : ''}" data-act="set" data-k="hideGuide" data-v="${v}">${n}</button>`).join('')}</div></div>
    <div class="setrow"><div><b>Nombre de la app</b></div><input id="appname" value="${esc(st.name)}" maxlength="24" style="min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 12px;font-size:16px;width:200px"></div>
   </div>`,
@@ -1834,8 +1945,8 @@ function pwForm(v = {}) {
 }
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
-const APP_VERSION = '1.14.0';
-const NOVEDADES = ['Nuevo nombre: PixelCartera, con ícono de cartera y pantalla de activación tipo ticket', 'Mensualidades que ya traías: separa de la deuda inicial de tu tarjeta las compras a meses que ya venías pagando', 'Pago de mensualidades: liga el pago a la compra a meses de tu tarjeta bancaria o departamental, con botón Pagar mensualidad', 'Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const APP_VERSION = '1.15.0';
+const NOVEDADES = ['Nuevo: elige el diseño de pantallas en Configuración > Apariencia: Mosaicos, Pestañas o Plegable, para casi no tener que hacer scroll', 'Inicio, Tarjetas, Reportes, Compromisos y Más se reorganizaron para caber en una sola vista', 'Movimientos agrupados por día', 'Letra Inter más grande (17 px) y la ayuda de cada pantalla en el botón ?', 'Nuevo nombre: PixelCartera, con ícono de cartera y pantalla de activación tipo ticket', 'Mensualidades que ya traías: separa de la deuda inicial de tu tarjeta las compras a meses que ya venías pagando', 'Pago de mensualidades: liga el pago a la compra a meses de tu tarjeta bancaria o departamental, con botón Pagar mensualidad', 'Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
@@ -1890,13 +2001,15 @@ async function preUpdateBackup() {
 }
 /* Migraciones de datos: cada versión que cambie la forma de los datos agrega un paso.
    Solo agregan campos con valores por omisión; nunca borran ni cambian lo que ya capturaste. */
-const DATA_VERSION = 4;
+const DATA_VERSION = 5;
 const MIGRATIONS = {
   2: j => { for (const k of KINDS) if (!Array.isArray(j[k])) j[k] = []; j.settings = j.settings || {}; if (j.settings.bell === undefined) j.settings.bell = true; return j; },
   // 3: metas de ahorro e ingresos fijos (listas nuevas) y recordatorio de respaldo
   3: j => { for (const k of KINDS) if (!Array.isArray(j[k])) j[k] = []; j.settings = j.settings || {}; if (j.settings.backupEvery === undefined) j.settings.backupEvery = 7; return j; },
   // 4: la app ahora se llama PixelCartera (solo cambia el nombre si seguía el de fábrica)
-  4: j => { j.settings = j.settings || {}; if (!j.settings.name || j.settings.name === 'Mis Gastos') j.settings.name = 'PixelCartera'; return j; }
+  4: j => { j.settings = j.settings || {}; if (!j.settings.name || j.settings.name === 'Mis Gastos') j.settings.name = 'PixelCartera'; return j; },
+  // 5: diseño de pantallas (mosaicos por defecto), letra Inter y tamaños 15/17/19 (antes 14/16/18)
+  5: j => { const st = j.settings = j.settings || {}; if (!st.layout) st.layout = 'mosaicos'; if (!st.font || st.font === 'Overpass') st.font = 'Inter'; st.size = ({ 14: 15, 16: 17, 18: 19 })[Number(st.size) || 16] || Number(st.size) || 17; return j; }
 };
 function migrate(j) {
   let v = Number(j && j.settings && j.settings.dataVersion) || 1;
@@ -2036,6 +2149,9 @@ document.addEventListener('click', e => {
     case 'cats': return catsForm(el.dataset.k || 'cats');
     case 'catlist': return listForm(el.dataset.k);
     case 'retiro': return txForm({}, { type: 'retiro', from: id });
+    case 'sheet': return openSheet(el.dataset.k, v);
+    case 'acc': { UIT[el.dataset.k] = UIT[el.dataset.k] === v ? '' : v; try { localStorage.setItem('cg-tabs', JSON.stringify(UIT)); } catch (e) { } render(); const b = $(`#main .acch[data-v="${CSS.escape(v)}"]`); if (b && b.getBoundingClientRect().top < 60) b.scrollIntoView({ block: 'start' }); return; }
+    case 'help': { const h = $('#main .help'); if (h) { h.hidden = !h.hidden; el.setAttribute('aria-expanded', String(!h.hidden)); } return; }
     case 'tab': { UIT[el.dataset.k] = v; try { localStorage.setItem('cg-tabs', JSON.stringify(UIT)); } catch (e) { } render(); const tb = $('#main .tabbar'); if (tb && tb.getBoundingClientRect().top < 0) tb.scrollIntoView({ block: 'start' }); return; }
     case 'hideguide': S.settings.hideGuide = true; saveSettings(); return toast('Puedes volver a verla en Configuración');
     case 'banks': return banksForm();
