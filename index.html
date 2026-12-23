@@ -2,7 +2,7 @@
 <html lang="es-MX">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
 <title>PixelCartera</title>
 <meta name="claude:search" content="App personal de finanzas para llevar gastos en efectivo, tarjetas de débito y tarjetas de crédito con fechas de corte, fecha límite de pago y pago mínimo. Incluye avisos de pago, compromisos con abonos, presupuestos, calendario de tareas con estilo tipo Google o tipo Apple, reportes en PDF y Excel, y temas de color y tipografía. Similar a una app de control de gastos o presupuesto personal.">
 <meta name="theme-color" content="#13242e">
@@ -23,7 +23,7 @@
 --font:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--fs:17px;--r:14px}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html{scroll-padding-top:72px;-webkit-text-size-adjust:100%}
+html{overflow-x:clip;scroll-padding-top:72px;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:var(--fs)/1.5 var(--font);overflow-x:clip;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 button,input,select,textarea{font:inherit;color:inherit}
 h1,h2,h3{line-height:1.1;margin:0}
@@ -269,7 +269,7 @@ td.r,th.r{text-align:right}
 .banner.i{background:color-mix(in srgb,var(--ok) 10%,var(--panel));border-color:color-mix(in srgb,var(--ok) 30%,transparent)}.f .row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.f .row2 label{grid-template-rows:auto auto}#tplan button{white-space:normal;line-height:1.15}
 .f label.chk{display:flex;grid-template-rows:none;align-items:flex-start;gap:10px;color:var(--ink);font-size:15px}.f .chk input{width:22px;height:22px;min-height:0;padding:0;margin-top:1px;flex:none;-webkit-appearance:checkbox;appearance:auto}.chk small{display:block;font-weight:400;color:var(--mute);font-size:15px;margin-top:2px}
 .frow{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}.frow small{display:block;color:var(--mute);font-size:15px}.frow.tot{border-bottom:0;padding-top:10px;font-size:17px;font-weight:800}.frow.tot b{font-size:20px}
-.repl{display:flex;gap:8px;overflow-x:auto;padding:4px 0 2px;scrollbar-width:none}.repc{flex:none;display:grid;gap:2px;text-align:left;min-height:52px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);padding:8px 12px;font:inherit;font-size:15px;cursor:pointer;max-width:200px}.repc b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.repc span{color:var(--mute);font-size:15px}
+.repl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:4px 0 2px}.repc{display:grid;gap:2px;text-align:left;min-height:52px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);padding:8px 12px;font:inherit;font-size:15px;cursor:pointer}.repc b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.repc span{color:var(--mute);font-size:15px}
 .tkt{display:block;max-width:100%;max-height:260px;border-radius:10px;border:1px solid var(--line);margin-top:8px;cursor:zoom-in}
 .tblw{overflow-x:auto;margin:0 -4px}.tbl{width:100%;border-collapse:collapse;font-size:15px}.tbl th,.tbl td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}.tbl th:first-child,.tbl td:first-child{text-align:left}.tbl td:first-child{text-transform:capitalize}.tbl th{font-size:15px;color:var(--mute);font-weight:700}
 #qfab{position:fixed;right:16px;bottom:calc(78px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:50%;border:0;background:var(--acc);color:#fff;font-size:32px;line-height:1;box-shadow:0 8px 20px rgba(0,0,0,.28);z-index:31;cursor:pointer;display:grid;place-items:center}
@@ -373,6 +373,18 @@ nav.tabs a span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-spac
 .imr .t{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.imr .d{font-size:15px;color:var(--mute)}
 .imr select{grid-column:2/-1;height:42px;font-size:16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 10px;width:100%}.imr.off .t,.imr.off>b{opacity:.65}
 .dlg.imp{padding-bottom:0}.dlg.imp .ft{position:sticky;bottom:0;background:var(--bg);padding:12px 0 calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}.btn:disabled{opacity:.5;cursor:default}
+/* 1.17.1: nada más ancho que la pantalla; si algo se sale, el menú fijo de abajo se va con él */
+.dlg{overflow:hidden auto;overscroll-behavior:contain}
+@media(max-width:899px){html:has(.ov){overflow:hidden}}
+.row>.amt,.row>.num,.frow>.num{flex:none;max-width:100%}
+.hrow{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:0 8px}.hrow>b{max-width:100%;overflow-wrap:anywhere}.hrow>.num{margin-left:auto;max-width:100%}
+.tile{container-type:inline-size}.tile .tv{font-size:min(22px,calc(100cqi/(var(--c,1)*.62)))}.tile.w2 .tv{font-size:min(28px,calc(100cqi/(var(--c,1)*.62)))}
+.tile .tn{font-size:min(1em,20px,12.5cqi)}
+.repc{align-content:start}.repc .num{white-space:normal}
+nav.tabs{grid-template-columns:1fr 1.25fr 1fr 1.1fr .8fr}
+.chip{flex:none;max-width:100%}
+@media(max-width:600px){.btn{white-space:normal;line-height:1.2;text-align:center}.seg button{font-size:min(1em,18px)}}
+@media(max-width:600px){.tbl.stack td:first-child{padding-inline-start:0;font-weight:800;font-size:17px}.tbl.stack td:first-child::before{display:none}.tbl.stack td.nil{display:none}.tbl.stack td::before{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
