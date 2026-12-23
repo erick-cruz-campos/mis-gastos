@@ -130,10 +130,15 @@ const isLocked = () => !!(VA.sec && !VA.key);
 
 /* ---------- almacenamiento ---------- */
 let db = null, dbPath = null, dl = null;
+// respaldo en la nube (nube.js); si el archivo no está, la app funciona igual
+const nube = window.crearNube ? window.crearNube({ S, VA, $, esc, enc, dec, te, td, rnd, today, ymd, fdate, inFrame, cryptoOK, toast, modal, ask, closeModal: () => closeModal(), backupBody, restoreFile, openBackup, useBackup, saveLocal, unwrapRaw, normCode, bindPw, pwField: (...a) => pwField(...a), license: () => { try { return JSON.parse(localStorage.getItem(LSA) || 'null').code; } catch (e) { return ''; } },
+  refresh: () => { renderBell(); if (view === 'ajustes' && !$('#modal').innerHTML) render(); } })
+  : { card: () => '', act() {}, changed() {}, start() {}, async newPass() {}, async beforeSecOff() {}, working: () => false, problem: () => '' };
 const PUBK = ['theme', 'customAcc', 'mode', 'font', 'size', 'name'];
 const pubItem = () => ({ ...Object.fromEntries(PUBK.map(k => [k, S.settings[k]])), sec: VA.sec });
 let lsT;
 function saveLocal() {
+  nube.changed();
   try { localStorage.setItem(LSP, JSON.stringify(pubItem())); } catch (e) {}
   if (!VA.sec) { try { localStorage.setItem(LS, JSON.stringify(S)); localStorage.removeItem(LSV); } catch (e) {} return; }
   if (!VA.key) return;
@@ -209,7 +214,7 @@ async function initStore() {
   const hadLocal = loadLocal();
   applyTheme(); route();
   if (VA.sec) { showLock(); sessResume(); }
-  if (!inFrame) { setupPWA(); if (!VA.sec) { runAuto(); autoSnapshot(); } return; }
+  if (!inFrame) { setupPWA(); if (!VA.sec) { runAuto(); autoSnapshot(); nube.start(); } return; }
   try {
     const [d, u, dw] = await Promise.all([claude.use('db'), claude.use('user'), claude.use('downloads')]);
     dl = dw;
@@ -381,10 +386,11 @@ function alerts() {
     const mS = ymd(new Date(t0.getFullYear(), t0.getMonth(), 1)), mE = ymd(new Date(t0.getFullYear(), t0.getMonth() + 1, 0)), sp = Object.fromEntries(spentByCat(mS, mE));
     for (const b of S.budgets) { const sv = sp[b.cat] || 0, pc = b.amount ? sv / b.amount * 100 : 0; if (pc >= 80) out.push({ sev: 'warn', date: t0, title: 'Presupuesto de ' + catById(b.cat).name + ' al ' + Math.round(pc) + '%', sub: pc >= 100 ? 'Te pasaste por ' + money(sv - b.amount) : 'Te quedan ' + money(b.amount - sv) + ' este mes', href: '#presupuestos/' + b.id }); }
   }
-  if (backupDue()) out.push({ sev: 'info', date: t0, title: 'Haz un respaldo de tus datos', sub: 'Guárdalo en Google Drive, tu correo o WhatsApp para no perderlos si cambias de celular.', href: '#ajustes/datos' });
+  if (nube.problem()) out.push({ sev: 'warn', date: t0, title: 'Tu respaldo en la nube se detuvo', sub: nube.problem(), href: '#ajustes/datos' });
+  else if (backupDue()) out.push({ sev: 'info', date: t0, title: 'Haz un respaldo de tus datos', sub: 'Guárdalo en Google Drive, tu correo o WhatsApp para no perderlos si cambias de celular.', href: '#ajustes/datos' });
   return out.sort((a, b) => a.date - b.date);
 }
-function backupDue() { if (inFrame) return false; const ev = Number(S.settings.backupEvery ?? 7); if (!ev) return false; const lb = Number(S.settings.lastBackup) || 0; return lb ? Date.now() - lb > ev * 864e5 : S.txs.filter(t => !t.demo).length >= 10; }
+function backupDue() { if (inFrame || nube.working()) return false; const ev = Number(S.settings.backupEvery ?? 7); if (!ev) return false; const lb = Number(S.settings.lastBackup) || 0; return lb ? Date.now() - lb > ev * 864e5 : S.txs.filter(t => !t.demo).length >= 10; }
 const whenTxt = d => { const n = diffDays(d, today()); return n === 0 ? 'Hoy' : n === 1 ? 'Mañana' : n === -1 ? 'Ayer' : n < 0 ? 'Hace ' + -n + ' días' : 'En ' + n + ' días'; };
 
 /* ---------- navegación ---------- */
@@ -948,7 +954,7 @@ V.ajustes = () => {
    ${!inFrame ? (() => { try { const x = JSON.parse(localStorage.getItem(LSA) || 'null'); return x ? '<div class="setrow"><div><b>Activación</b><span class="small mute">Activada' + (x.n ? ' para ' + esc(x.n) : '') + (x.exp ? ' hasta el ' + fdate(ymd(new Date(x.exp))) : '') + '.</span></div></div>' : ''; } catch (e) { return ''; } })() : ''}<div class="setrow"><div><b>Versión ${APP_VERSION}</b><span class="small mute">${inFrame ? 'Dentro de Claude la app se actualiza sola y tus datos se quedan en tu cuenta.' : 'Cuando haya una versión nueva te aparece un aviso con el botón Actualizar. Antes de instalarla se guarda un respaldo de tus datos en el teléfono.'}</span></div>${inFrame ? '' : '<button class="btn" data-act="check-upd">Buscar actualización</button>'}</div>
    ${!inFrame && localStorage.getItem('cg-respaldo-previo') ? '<div class="setrow"><div><b>Respaldo previo a la última actualización</b><span class="small mute">Si algo no se ve bien después de actualizar, puedes regresar tus datos a como estaban.</span></div><button class="btn" data-act="prev-restore">Recuperar</button></div>' : ''}
    <details class="small mute"><summary style="cursor:pointer;font-weight:700;color:var(--ink);min-height:32px">Novedades de esta versión</summary><ul style="margin:6px 0 0;padding-left:20px">${NOVEDADES.map(n => '<li>' + esc(n) + '</li>').join('')}</ul></details></div>`,
-    datos: () => `<div class="card sect"><h3>Tus datos</h3>
+    datos: () => `${nube.card()}<div class="card sect"><h3>Tus datos</h3>
    <p class="small mute" style="margin-top:0">${db ? 'Se guardan en tu cuenta de Claude, solo tú los ves' : 'Se guardan en este dispositivo'}${VA.sec ? ', cifrados con tu contraseña. Los respaldos también se descargan cifrados.' : '.'}</p>
    ${inFrame ? '' : `<div class="setrow"><div><b>Respaldo fuera del teléfono</b><span class="small mute">Toca “Respaldar y compartir” y elige Google Drive, Gmail o WhatsApp para guardar una copia${VA.sec ? ' (va cifrada con tu contraseña)' : ''}. Último: ${st.lastBackup ? fdate(ymd(new Date(st.lastBackup))) : 'nunca'}.</span></div><button class="btn p" data-act="backup-share">Respaldar y compartir</button></div>
    <div class="setrow"><div><b>Recordarme respaldar</b><span class="small mute">Te avisa en la campana y en Inicio.</span></div><div class="seg">${[[7, 'Cada semana'], [30, 'Cada mes'], [0, 'No']].map(([v, n]) => `<button class="${Number(st.backupEvery ?? 7) === v ? 'on' : ''}" data-act="set" data-k="backupEvery" data-v="${v}">${n}</button>`).join('')}</div></div>
@@ -1618,7 +1624,7 @@ function showLock(mode = 'login') {
         if (v.user.trim().toLowerCase() !== String(VA.sec.user).toLowerCase()) throw new Error('bad');
         try { raw = await unwrapRaw(VA.sec.wp, $('[name=pass]', f).value); } catch (x) { throw new Error('bad'); }
       }
-      VA.key = await dataKey(raw); raw.fill(0);
+      VA.key = await dataKey(raw); if (rec) await nube.newPass($('[name=p1]', f).value, raw); raw.fill(0);
       writeFails({ n: 0, until: 0 });
       await loadUnlocked();
       if (rec) { remote('pub__main', { kind: 'pub', item: pubItem() }); saveLocal(); toast('Contraseña cambiada'); }
@@ -1636,7 +1642,7 @@ async function loadUnlocked() {
   if (j) applyData(j);
   document.body.classList.remove('locked'); const el = $('#lock'); if (el) el.remove();
   view = 'inicio'; VUNLOCK = 0; if (location.hash && location.hash !== '#inicio') history.replaceState(null, '', '#inicio');
-  applyTheme(); render(); bump(); sessSave(true); flush(); window.scrollTo(0, 0); runAuto(); notifyDue(); autoSnapshot();
+  applyTheme(); render(); bump(); sessSave(true); flush(); window.scrollTo(0, 0); runAuto(); notifyDue(); autoSnapshot(); nube.start();
 }
 async function lockNow() {
   if (!VA.sec || !VA.key) return;
@@ -1800,14 +1806,14 @@ function secForm(mode) {
         if (mode === 'on') {
           raw = rnd(32); const code = newRecoveryCode();
           VA.sec = { v: 1, user: v.user.trim(), wp: await wrapRaw(raw, pv('p1')), wr: await wrapRaw(raw, normCode(code)) };
-          VA.key = await dataKey(raw); raw.fill(0);
+          VA.key = await dataKey(raw); await nube.newPass(pv('p1'), raw); raw.fill(0);
           writeAll(); try { localStorage.removeItem(LS); } catch (e) {}
           render(); bump(); recoveryModal(code); return;
         }
-        if (mode === 'change') { VA.sec = { ...VA.sec, user: v.user.trim(), wp: await wrapRaw(raw, pv('p1')) }; raw.fill(0); remote('pub__main', { kind: 'pub', item: pubItem() }); saveLocal(); sessSave(true); closeModal(); render(); toast('Datos de acceso actualizados'); return; }
-        if (mode === 'code') { const code = newRecoveryCode(); VA.sec = { ...VA.sec, wr: await wrapRaw(raw, normCode(code)) }; raw.fill(0); remote('pub__main', { kind: 'pub', item: pubItem() }); saveLocal(); recoveryModal(code); return; }
+        if (mode === 'change') { VA.sec = { ...VA.sec, user: v.user.trim(), wp: await wrapRaw(raw, pv('p1')) }; await nube.newPass(pv('p1'), raw); raw.fill(0); remote('pub__main', { kind: 'pub', item: pubItem() }); saveLocal(); sessSave(true); closeModal(); render(); toast('Datos de acceso actualizados'); return; }
+        if (mode === 'code') { const code = newRecoveryCode(); VA.sec = { ...VA.sec, wr: await wrapRaw(raw, normCode(code)) }; await nube.newPass('', raw); raw.fill(0); remote('pub__main', { kind: 'pub', item: pubItem() }); saveLocal(); recoveryModal(code); return; }
         if (mode === 'off' && S.vault.length) { raw.fill(0); throw new Error('Tienes ' + S.vault.length + ' contraseñas guardadas. Bórralas primero para desactivar el cifrado.'); }
-        if (mode === 'off') { raw.fill(0); VA.sec = null; VA.key = null; clearTimeout(idleT); sessClear(); writeAll(); try { localStorage.removeItem(LSV); } catch (e) {} closeModal(); render(); toast('Seguridad desactivada'); }
+        if (mode === 'off') { raw.fill(0); await nube.beforeSecOff(); VA.sec = null; VA.key = null; clearTimeout(idleT); sessClear(); writeAll(); try { localStorage.removeItem(LSV); } catch (e) {} closeModal(); render(); toast('Seguridad desactivada'); }
       } catch (x) { err.textContent = x.message; go.disabled = false; go.textContent = mode === 'off' ? 'Desactivar' : mode === 'code' ? 'Generar código' : 'Guardar'; }
     };
   });
@@ -1820,19 +1826,26 @@ async function snapRestore(k) {
   const r = await idbDo('cg-respaldos', 'readonly', st => st.get(k)); if (!r || !r.body) { toast('No se encontró esa copia'); return; }
   ask('Recuperar copia del ' + fdate(k), 'Tus datos regresarán a como estaban ese día. Lo que capturaste después se reemplaza.', 'Recuperar', () => restoreFile(JSON.parse(r.body)));
 }
-function replaceData(j) {
+function replaceData(j, own) {
   for (const k of KINDS) for (const it of [...S[k]]) del(k, it.id);
   const keepPub = Object.fromEntries(PUBK.map(k => [k, S.settings[k]])), lock = S.settings.lockMin;
-  applyData(j); if (VA.sec) { Object.assign(S.settings, keepPub); S.settings.lockMin = lock; }
+  // teléfono sin contraseña: se queda con la del respaldo, para no guardar sin cifrar lo que venía cifrado
+  if (own) { VA.sec = own.sec; VA.key = own.key; }
+  applyData(j); if (VA.sec && !own) { Object.assign(S.settings, keepPub); S.settings.lockMin = lock; }
   writeAll(); applyTheme(); render(); toast('Respaldo restaurado');
 }
+async function openBackup(j, secret) { // contraseña o código de recuperación
+  let raw; try { raw = await unwrapRaw(j.sec.wp, secret); } catch (x) { raw = await unwrapRaw(j.sec.wr, normCode(secret)); }
+  const key = await dataKey(raw); raw.fill(0); return { data: await decJSON(key, j.enc), key };
+}
+function useBackup(j, o) { closeModal(); replaceData(o.data, VA.sec ? null : { sec: j.sec, key: o.key }); bump(); sessSave(true); nube.start(); }
 function restoreFile(j) {
   if (j && j.vault) {
-    modal('Respaldo cifrado', '<p class="help">Este respaldo está protegido. Escribe la contraseña que tenías cuando lo descargaste.</p><form class="f" id="rf" onsubmit="return false" style="grid-template-columns:minmax(0,1fr)">' + pwField('pass', 'Contraseña del respaldo', 'current-password') + '<p class="lockerr" id="rerr"></p></form>', '<button class="btn" data-close="1">Cancelar</button><button class="btn p" id="rgo">Restaurar</button>', dlg => {
+    modal('Respaldo cifrado', '<p class="help">Este respaldo está protegido. Escribe la contraseña que tenías cuando se hizo, o tu código de recuperación.' + (VA.sec ? '' : ' Después, este teléfono pedirá ese mismo usuario y contraseña.') + '</p><form class="f" id="rf" onsubmit="return false" style="grid-template-columns:minmax(0,1fr)">' + pwField('pass', 'Contraseña o código de recuperación', 'current-password') + '<p class="lockerr" id="rerr"></p></form>', '<button class="btn" data-close="1">Cancelar</button><button class="btn p" id="rgo">Restaurar</button>', dlg => {
       bindPw(dlg);
       $('#rgo', dlg).onclick = async () => {
-        try { const raw = await unwrapRaw(j.sec.wp, $('[name=pass]', dlg).value); const k = await dataKey(raw); const data = await decJSON(k, j.enc); closeModal(); replaceData(data); }
-        catch (e) { $('#rerr', dlg).textContent = 'Contraseña incorrecta'; }
+        try { useBackup(j, await openBackup(j, $('[name=pass]', dlg).value)); }
+        catch (e) { $('#rerr', dlg).textContent = 'Contraseña o código incorrecto'; }
       };
     });
     return;
@@ -1956,8 +1969,8 @@ function pwForm(v = {}) {
 }
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
-const APP_VERSION = '1.15.2';
-const NOVEDADES = ['Corrección importante: con contraseña activada, los datos y fotos grandes no se guardaban', 'En Mosaicos, cada tarjeta de crédito se ve como una tarjeta de verdad: banco, chip, últimos 4 dígitos, cuánto debes y cuándo pagar', 'Nuevo: elige el diseño de pantallas en Configuración > Apariencia: Mosaicos, Pestañas o Plegable, para casi no tener que hacer scroll', 'Inicio, Tarjetas, Reportes, Compromisos y Más se reorganizaron para caber en una sola vista', 'Movimientos agrupados por día', 'Letra Inter más grande (17 px) y la ayuda de cada pantalla en el botón ?', 'Nuevo nombre: PixelCartera, con ícono de cartera y pantalla de activación tipo ticket', 'Mensualidades que ya traías: separa de la deuda inicial de tu tarjeta las compras a meses que ya venías pagando', 'Pago de mensualidades: liga el pago a la compra a meses de tu tarjeta bancaria o departamental, con botón Pagar mensualidad', 'Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const APP_VERSION = '1.16.0';
+const NOVEDADES = ['Respaldo automático en la nube: actívalo en Configuración > Respaldos y cada cambio se guarda solo, cifrado con tu contraseña', 'Corrección importante: con contraseña activada, los datos y fotos grandes no se guardaban', 'En Mosaicos, cada tarjeta de crédito se ve como una tarjeta de verdad: banco, chip, últimos 4 dígitos, cuánto debes y cuándo pagar', 'Nuevo: elige el diseño de pantallas en Configuración > Apariencia: Mosaicos, Pestañas o Plegable, para casi no tener que hacer scroll', 'Inicio, Tarjetas, Reportes, Compromisos y Más se reorganizaron para caber en una sola vista', 'Movimientos agrupados por día', 'Letra Inter más grande (17 px) y la ayuda de cada pantalla en el botón ?', 'Nuevo nombre: PixelCartera, con ícono de cartera y pantalla de activación tipo ticket', 'Mensualidades que ya traías: separa de la deuda inicial de tu tarjeta las compras a meses que ya venías pagando', 'Pago de mensualidades: liga el pago a la compra a meses de tu tarjeta bancaria o departamental, con botón Pagar mensualidad', 'Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
@@ -2143,6 +2156,7 @@ document.addEventListener('click', e => {
     case 'goal-add': return aporteForm(S.goals.find(g => g.id === id));
     case 'goal-out': return aporteForm(S.goals.find(g => g.id === id), true);
     case 'rep-last': { const x = [...S.txs].filter(t => t.type === 'gasto').sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0))[0]; if (!x) return; const { id: _i, ts, date, photo, autoKey, demo, feeOf, ...rest } = x; return txForm({ ...rest, date: ymd(today()) }); }
+    case 'nube-on': case 'nube-in': case 'nube-now': case 'nube-list': case 'nube-off': case 'nube-del': return nube.act(a);
     case 'backup-share': return shareBackup();
     case 'snap-restore': { const k = ($('#snapsel') || {}).value; if (!k) return toast('Aún no hay copias'); return snapRestore(k); }
     case 'edit-budget': return budgetForm(S.budgets.find(b => b.id === id));
