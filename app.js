@@ -1052,7 +1052,7 @@ function txForm(t = {}, preset = {}) {
     <input type="hidden" name="plan" value="${esc(Number(t.msi) > 1 ? (t.plan === 'fijo' ? 'fijo' : 'msi') : 'contado')}">
     <div class="seg fill" id="tplan">${[['contado', 'Contado'], ['msi', 'Meses sin intereses'], ['fijo', 'Plazos fijos']].map(([v, n]) => `<button type="button" data-p="${v}">${n}</button>`).join('')}</div>
     <p class="small mute" id="planhelp" style="margin:0 0 4px"></p>
-    <label id="mesw">Número de meses<select name="msi">${opts([3, 6, 9, 12, 18, 24, 36, 48].map(n => [n, n + ' meses']), Number(t.msi) > 1 ? t.msi : 12)}</select></label>
+    <label id="mesw">Número de meses<select name="msi">${opts([...new Set([3, 6, 9, 12, 18, 24, 36, 48, ...(Number(t.msi) > 1 ? [Number(t.msi)] : [])])].sort((a, b) => a - b).map(n => [n, n + ' meses']), Number(t.msi) > 1 ? t.msi : 12)}</select></label>
     <div class="row2" id="fijow"><label>Pago por mes<input name="fixedPay" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(t.fixedPay || '')}" placeholder="0.00"></label><label>Total a pagar<input name="fixedTotal" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(isFijo(t) ? txCharge(t) : '')}" placeholder="0.00"></label></div>
     <div id="plansum"></div>
    </fieldset>
@@ -1135,11 +1135,11 @@ function txForm(t = {}, preset = {}) {
     bindQuick(dlg, q => {
       const e = q || { type: 'gasto', date: ymd(today()), amount: 0, desc: '' };
       f.type.value = e.type; $$('#ttype button', dlg).forEach(x => x.classList.toggle('on', x.dataset.v === e.type));
-      f.amount.value = e.amount || ''; f.date.value = e.date; f.desc.value = e.desc; f.plan.value = e.msi ? 'msi' : 'contado'; if (e.msi) f.msi.value = e.msi;
+      f.amount.value = e.amount || ''; f.date.value = e.date; f.desc.value = e.desc; f.plan.value = e.plan || 'contado'; if (e.msi) { if (![...f.msi.options].some(x => +x.value === e.msi)) f.msi.add(new Option(e.msi + ' meses', e.msi)); f.msi.value = e.msi; } f.fixedPay.value = e.fixedPay || ''; f.fixedTotal.value = e.fixedPay && e.msi ? (e.fixedPay * e.msi).toFixed(2) : '';
       method = e.method || m0; acctSel = e.acct || (e.method ? (byType(e.method === 'transferencia' ? 'debito' : e.method)[0] || {}).id : a0); f.acct.innerHTML = '';
-      if (e.type === 'pago') { if (e.acct) f.card.value = e.acct; method = m0 === 'credito' ? 'debito' : m0; acctSel = a0; } else if (e.type === 'retiro' && e.acct) f.rfrom.value = e.acct;
-      sync(); if (e.cat) f.cat.value = e.cat;
-      return { cat: e.type === 'gasto' || e.type === 'ingreso' ? f.cat.value : '', acct: e.type === 'pago' ? f.card.value : e.type === 'retiro' ? f.rfrom.value : f.acct.value };
+      if (e.type === 'pago' || e.type === 'abono') { if (e.acct) f.card.value = e.acct; if (e.billId) f.billId.value = e.billId; f.instOf.innerHTML = ''; method = e.method || (m0 === 'credito' ? 'debito' : m0); acctSel = e.src || (byType(method === 'transferencia' ? 'debito' : method)[0] || {}).id; } else if (e.type === 'retiro' && e.acct) f.rfrom.value = e.acct;
+      sync(); if (e.cat) f.cat.value = e.cat; if (e.instOf) f.instOf.value = e.instOf;
+      return { src: f.acct.value, cat: e.type === 'gasto' || e.type === 'ingreso' ? f.cat.value : '', acct: e.type === 'pago' ? f.card.value : e.type === 'retiro' ? f.rfrom.value : f.acct.value };
     });
     f.instOf.addEventListener('change', () => { const c = acc(f.card.value), x = c && activeInst(c).find(y => y.t.id === f.instOf.value); if (x) { f.amount.value = x.per.toFixed(2); if (!f.desc.value) f.desc.value = 'Mensualidad ' + x.n + ' de ' + x.of + ' • ' + (x.t.desc || catById(x.t.cat).name); markFill(); } });
     const tp = $('#topago', f); if (tp) tp.onclick = () => { const b = $('#ttype [data-v=pago]', dlg); if (b) b.click(); };
@@ -2003,8 +2003,8 @@ function pwForm(v = {}) {
 }
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
-const APP_VERSION = '1.17.1';
-const NOVEDADES = ['El menú de abajo se queda fijo y las pantallas se ajustan al ancho de tu celular, sin moverse de lado', '¿Con qué pago hoy?: en Inicio y Tarjetas ves qué tarjeta te da más días para pagar sin intereses', 'Registro rápido: en el botón + escribe o dicta “250 gasolina BBVA” y se llenan monto, categoría y tarjeta', 'Importar estado de cuenta (PDF, Excel o CSV) en Movimientos: te dice qué te faltó anotar', 'Me deben: anota préstamos y gastos divididos con sus abonos, sin que cuenten como gasto tuyo', 'Resumen del mes en una frase, comparado con los mismos días del mes anterior', 'Respaldo automático en la nube: actívalo en Configuración > Respaldos y cada cambio se guarda solo, cifrado con tu contraseña', 'Corrección importante: con contraseña activada, los datos y fotos grandes no se guardaban', 'En Mosaicos, cada tarjeta de crédito se ve como una tarjeta de verdad: banco, chip, últimos 4 dígitos, cuánto debes y cuándo pagar', 'Nuevo: elige el diseño de pantallas en Configuración > Apariencia: Mosaicos, Pestañas o Plegable, para casi no tener que hacer scroll', 'Inicio, Tarjetas, Reportes, Compromisos y Más se reorganizaron para caber en una sola vista', 'Movimientos agrupados por día', 'Letra Inter más grande (17 px) y la ayuda de cada pantalla en el botón ?', 'Nuevo nombre: PixelCartera, con ícono de cartera y pantalla de activación tipo ticket', 'Mensualidades que ya traías: separa de la deuda inicial de tu tarjeta las compras a meses que ya venías pagando', 'Pago de mensualidades: liga el pago a la compra a meses de tu tarjeta bancaria o departamental, con botón Pagar mensualidad', 'Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const APP_VERSION = '1.18.1';
+const NOVEDADES = ['El menú de abajo se queda fijo y las pantallas se ajustan al ancho de tu celular, sin moverse de lado', 'El registro rápido y el dictado reconocen si es pago de tarjeta, mensualidad o compromiso, y si compraste de contado, a meses sin intereses o a plazos fijos', '¿Con qué pago hoy?: en Inicio y Tarjetas ves qué tarjeta te da más días para pagar sin intereses', 'Registro rápido: en el botón + escribe o dicta “250 gasolina BBVA” y se llenan monto, categoría y tarjeta', 'Importar estado de cuenta (PDF, Excel o CSV) en Movimientos: te dice qué te faltó anotar', 'Me deben: anota préstamos y gastos divididos con sus abonos, sin que cuenten como gasto tuyo', 'Resumen del mes en una frase, comparado con los mismos días del mes anterior', 'Respaldo automático en la nube: actívalo en Configuración > Respaldos y cada cambio se guarda solo, cifrado con tu contraseña', 'Corrección importante: con contraseña activada, los datos y fotos grandes no se guardaban', 'En Mosaicos, cada tarjeta de crédito se ve como una tarjeta de verdad: banco, chip, últimos 4 dígitos, cuánto debes y cuándo pagar', 'Nuevo: elige el diseño de pantallas en Configuración > Apariencia: Mosaicos, Pestañas o Plegable, para casi no tener que hacer scroll', 'Inicio, Tarjetas, Reportes, Compromisos y Más se reorganizaron para caber en una sola vista', 'Movimientos agrupados por día', 'Letra Inter más grande (17 px) y la ayuda de cada pantalla en el botón ?', 'Nuevo nombre: PixelCartera, con ícono de cartera y pantalla de activación tipo ticket', 'Mensualidades que ya traías: separa de la deuda inicial de tu tarjeta las compras a meses que ya venías pagando', 'Pago de mensualidades: liga el pago a la compra a meses de tu tarjeta bancaria o departamental, con botón Pagar mensualidad', 'Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
@@ -2219,7 +2219,7 @@ const CATWORDS = {
   super: 'super supermercado despensa mandado mercado walmart soriana chedraui heb costco sams aurrera oxxo comer tianguis verduras fruta tortillas lacomer fresko citymarket',
   comida: 'comida comidas restaurante restaurant tacos taco cena desayuno almuerzo lonche pizza hamburguesa hamburguesas cafe starbucks sushi pollo mariscos torta tortas antojitos helado nieve refresco rappi ubereats didifood mcdonalds burger kfc vips toks dominos subway cerveza cervezas bar botana coca agua',
   transporte: 'uber didi cabify taxi camion metro metrobus autobus pasaje caseta peaje estacionamiento transporte cabi tag pase',
-  casayrenta: 'renta lavadora refrigerador estufa colchon sala cama televisor pantalla alquiler casa muebles mueble hogar ikea homedepot mantenimiento plomero electricista hipoteca',
+  casayrenta: 'renta tele television lavadora refrigerador estufa colchon sala cama televisor pantalla alquiler casa muebles mueble hogar ikea homedepot mantenimiento plomero electricista hipoteca',
   servicios: 'luz cfe agua internet telmex izzi totalplay megacable telefono celular telcel att movistar recarga gasnatural servicio servicios predial',
   salud: 'farmacia medicina medicinas medicamento doctor doctora medico dentista consulta hospital laboratorio similares guadalajara benavides ahorro lentes',
   educacion: 'escuela colegiatura curso libro libros utiles universidad colegio papeleria inscripcion',
@@ -2250,6 +2250,9 @@ function guessCat(desc, income) {
 const BANKALIAS = { bbva: ['bancomer', 'b b v a', 'bebeuvea', 'be be uve a', 'bbv'], banamex: ['citibanamex', 'citi'], americanexpress: ['amex'], nu: ['nubank', 'nu bank'], mercadopago: ['mercadopago'], heybanco: ['hey'], bancodelbajio: ['bajio', 'banbajio'], elpalaciodehierro: ['palacio'], bancoplata: ['plata'], bancoazteca: ['azteca'], santander: ['santader'], hsbc: ['h s b c'] };
 const NUMW = { cero: 0, un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, trece: 13, catorce: 14, quince: 15, dieciseis: 16, diecisiete: 17, dieciocho: 18, diecinueve: 19, veinte: 20, veintiuno: 21, veintidos: 22, veintitres: 23, veinticuatro: 24, veinticinco: 25, veintiseis: 26, veintisiete: 27, veintiocho: 28, veintinueve: 29, treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90, cien: 100, ciento: 100, doscientos: 200, trescientos: 300, cuatrocientos: 400, quinientos: 500, seiscientos: 600, setecientos: 700, ochocientos: 800, novecientos: 900 };
 const DIASEM = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+const RXNW = '(?:' + Object.keys(NUMW).sort((a, b) => b.length - a.length).join('|') + '|mil)';
+const wordNum = t => { let tot = 0, cur = 0; for (const x of t.split(' ')) { if (x === 'mil') { tot += (cur || 1) * 1000; cur = 0; } else if (x in NUMW) cur += NUMW[x]; } return tot + cur; };
+const PAYFILL = new Set('pague pago pagos pagar abone abono liquide tarjeta tarjetas credito tdc minimo total todo completo no generar intereses sin mensualidad mensual hice hacer registra deuda saldo corte parte cuenta'.split(' '));
 function parseQuick(raw) {
   const out = { type: 'gasto', date: ymd(today()), amount: 0 }, t0 = today();
   // El texto normalizado conserva el largo del original para poder recortar lo ya entendido
@@ -2257,10 +2260,22 @@ function parseQuick(raw) {
   const cut = (i, len) => { src = src.slice(0, i) + ' '.repeat(len) + src.slice(i + len); n = n.slice(0, i) + ' '.repeat(len) + n.slice(i + len); };
   const eat = re => { const m = re.exec(n); if (m) cut(m.index, m[0].length); return m; };
   let m;
+  // "a doce meses", "plazos de seiscientos cincuenta": a números, solo junto a meses, plazos o pagos
+  for (const re of [new RegExp('\\b' + RXNW + '(?: (?:y )?' + RXNW + ')*(?= (?:msi|meses|plazos|pagos|mensualidades|(?:pesos )?(?:al mes|por mes|mensuales|cada mes))\\b)'), new RegExp('(?<=\\b(?:msi|meses|plazos|pagos|mensualidades|fijos|fijas|intereses) de )' + RXNW + '(?: (?:y )?' + RXNW + ')*\\b')]) if ((m = re.exec(n))) { const v = String(wordNum(m[0])), i = m.index, e = i + m[0].length; src = src.slice(0, i) + v + src.slice(e); n = n.slice(0, i) + v + n.slice(e); }
+  // alguien te pagó lo que te debía
+  if (/\bme (?:pago|abono|deposito)\b/.test(n)) { out.type = 'ingreso'; const l = loanOpen().filter(x => words(x.who).some(w => w.length > 2 && words(n).includes(w))).sort((a, b) => a.date.localeCompare(b.date))[0]; if (l) out.cobro = l; eat(/\bme (?:pago|abono|deposito)\b/); }
   // préstamo a otra persona
   if ((m = /\b(?:le )?preste\b/.exec(n))) { out.loan = true; cut(m.index, m[0].length); if ((m = /\ba ([a-z\u00f1]+(?: [a-z\u00f1]+)?)/.exec(n))) { out.who = src.slice(m.index + 2, m.index + m[0].length).replace(/\s(con|de|en|por|para|ayer|hoy|el|la|desde)$/i, '').trim(); cut(m.index, 2 + out.who.length); } }
-  // meses
-  if ((m = eat(/\b(?:a )?(\d{1,2}) ?(?:msi\b|meses(?: sin intereses)?\b|mensualidades\b)/)) && [3, 6, 9, 12, 18, 24, 36, 48].includes(+m[1])) out.msi = +m[1];
+  const num = x => parseFloat(x.replace(/,/g, '')), N = '\\$? ?(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)', CADA = '(?:al mes|por mes|mensuales|mensual|cada mes|cada uno|cada una)';
+  // forma de compra: "a 12 meses sin intereses", "a 12 plazos fijos de 650", "a 18 meses con intereses de 450"
+  const inst1 = !out.loan && eat(/\bmensualidad\b(?: \d{1,2} de \d{1,2}\b)?/); // una mensualidad que ya debes, no una compra nueva
+  let plan = null, sure = false, per = 0;
+  if (!out.loan && !inst1 && out.type === 'gasto') {
+    const kind = t => { if (/sin intereses|msi/.test(t)) { plan = 'msi'; sure = true; } else if (/fij|plazos|pagos|con intereses/.test(t)) { plan = 'fijo'; sure = true; } else plan = plan || 'msi'; };
+    if ((m = eat(new RegExp('\\b(?:(a |en )(\\d{1,2}) ?(?:msi|meses|plazos|pagos|mensualidades)|(\\d{1,2}) ?(?:msi|plazos(?= fij)|meses(?! de [a-z])|mensualidades))\\b(?: fij[oa]s)?(?: (?:sin|con) intereses)?(?: de ' + N + '(?! ?(?:de |k\\b|mil\\b))(?: ?pesos)?(?: ' + CADA + ')?(?: (?:sin|con) intereses)?)?')))) { const k = +(m[2] || m[3]); kind(m[0]); if (k >= 2 && k <= 60) out.msi = k; if (m[4]) per = num(m[4]); }
+    if ((m = eat(/\b(?:a |en )?(?:meses sin intereses|msi|plazos fijos|pagos fijos|meses con intereses)\b|\ba (?:meses|plazos)\b|\bsin intereses\b|\bcon intereses\b/))) { if (plan || !/^(?:sin|con)/.test(m[0])) kind(m[0]); }
+    if ((m = eat(new RegExp('\\b(?:pagando |de )?' + N + '(?: ?pesos)? ' + CADA + '\\b')))) { if (plan) per = num(m[1]); else { cut(0, 0); src = src.slice(0, m.index) + m[0] + src.slice(m.index + m[0].length); n = n.slice(0, m.index) + m[0] + n.slice(m.index + m[0].length); } }
+  }
   // fecha
   const past = d => d > t0 ? null : d;
   if (eat(/\b(antier|anteayer|antes de ayer)\b/)) out.date = ymd(addDays(t0, -2));
@@ -2271,31 +2286,66 @@ function parseQuick(raw) {
   else if ((m = eat(/\bel (?:dia )?(\d{1,2})\b(?! ?(?:pesos|mil))/)) && +m[1] >= 1 && +m[1] <= 31) out.date = ymd(past(dayIn(t0.getFullYear(), t0.getMonth(), +m[1])) || dayIn(t0.getFullYear(), t0.getMonth() - 1, +m[1]));
   else if ((m = eat(/\bel (domingo|lunes|martes|miercoles|jueves|viernes|sabado)(?: pasado)?\b/))) out.date = ymd(addDays(t0, -(((t0.getDay() - DIASEM.indexOf(m[1]) + 7) % 7) || 7)));
   // tipo
-  if (!out.loan) {
+  if (!out.loan && out.type === 'gasto' && !plan) {
     if (/\b(recibi|me pagaron|me depositaron|ingreso|cobre|sueldo|quincena|nomina de|aguinaldo)\b/.test(n)) out.type = 'ingreso';
     else if (/\b(retire|retiro|saque)\b/.test(n)) { out.type = 'retiro'; eat(/\b(retire|retiro|saque)(?: de(?:l)?)?(?: efectivo)?\b/); eat(/\b(?:de |del |en )?(?:el )?cajero\b/); }
-    else if (/\b(pague|pago|abone|abono)\b.*\b(tarjeta|tdc)\b/.test(n) && !/\bcon (la |mi )?(tarjeta|tdc)\b/.test(n)) out.type = 'pago';
   }
+  // cuenta o tarjeta que se menciona, entre las que cumplen el filtro
+  const used = a => S.txs.reduce((x, t) => (t.from === a.id || t.to === a.id) && (t.ts || 0) > x ? t.ts || 0 : x, 0);
+  const find = (okT, txt = n) => {
+    const has = p => new RegExp('(?:^|[^a-z0-9])(' + p.replace(/[^a-z0-9 ]/g, '.').replace(/ /g, '[^a-z0-9]+') + ')(?=$|[^a-z0-9])').exec(txt);
+    let best = null;
+    for (const a of S.accounts.filter(okT)) {
+      const bank = nrm(a.bank).trim(), hits = []; let sc = 0;
+      const hit = (p, w) => { const h = p && has(p); if (!h) return false; const i = h.index + h[0].length - h[1].length, pre = /\b(?:con|en|de)(?: la| el| mi)? *(?:tarjeta *)?$/.exec(txt.slice(0, i)); sc += w + (pre && /^con/.test(pre[0]) ? 2 : 0); hits.push([i, h[1].length]); return true; };
+      if (bank) [bank, ...(BANKALIAS[bank.replace(/[^a-z0-9]/g, '')] || [])].some(p => hit(p, 3));
+      if (a.last4) hit(String(a.last4), 4);
+      const bw = words(bank), pw = words(a.product);
+      for (const w of words(a.name)) if (w.length > 2 && !STOPW.has(w) && !bw.includes(w) && !/^(credito|debito|banco|cuenta|efectivo)$/.test(w)) hit(w, pw.includes(w) ? 1 : 2);
+      if (sc >= 2) { const r = { a, sc, hits, u: used(a) }; if (!best || sc > best.sc || (sc === best.sc && r.u > best.u)) best = r; }
+    }
+    return best;
+  };
+  const cutHits = b => { for (const [i, len] of b.hits) { const pre = /\b(?:con|en|de|desde|a)?(?: ?\b(?:la|el|mi))? *(?:tarjeta *)?(?:de *)?$/.exec(n.slice(0, i)); cut(pre ? pre.index : i, len + (pre ? i - pre.index : 0)); } };
+  // pago de tarjeta, mensualidad de una compra a meses o compromiso ("pagué la renta"). Si sobra algo más, es un gasto
+  const payTry = () => {
+    if (out.loan || plan || out.type !== 'gasto' || !(inst1 || /\b(pague|pago|abone|abono|liquide)\b/.test(n))) return;
+    const s0 = src, n0 = n, no = () => { src = s0; n = n0; };
+    const cs = /\b(?:con|desde)\b/.exec(n); let from = null, method = '';
+    if (cs) { const seg = ' '.repeat(cs.index) + n.slice(cs.index), l = find(a => !isCredit(a), seg), c = find(isCredit, seg); if (c && (!l || c.sc > l.sc)) return; if (/\b(credito|tdc)\b/.test(seg)) return; if (l) { from = l.a.id; cutHits(l); } }
+    if (eat(/\b(?:en |con )?(?:efectivo|cash)\b/)) method = 'efectivo'; else if (eat(/\b(?:por |con |desde )?(?:transferencia|spei)\b/)) method = 'transferencia'; else if (eat(/\b(?:con |desde )?(?:la |mi )?(?:tarjeta de )?(?:debito|tdd)\b/)) method = 'debito';
+    const card = find(isCredit), tdc = /\b(tarjeta|tdc)\b/.test(n);
+    if (card && /\ben (?:la |el )?$/.test(n.slice(0, card.hits[0][0]))) return no();
+    const amt0 = (/\d[\d,]*(?:\.\d+)?/.exec(n) || [])[0], rest0 = () => words(n).filter(w => !/^\d+$/.test(w) && !(w in NUMW) && w !== 'mil' && w !== 'k' && !STOPW.has(w) && !PAYFILL.has(w));
+    const all = rest0(), min = /\bminimo\b/.test(n);
+    const src2 = () => { out.src = from || undefined; out.method = method || (from ? (acc(from).type === 'efectivo' ? 'efectivo' : 'debito') : ''); };
+    // mensualidad de una compra a meses
+    const insts = S.accounts.filter(a => isCredit(a) && (!card || a.id === card.a.id)).flatMap(c => activeInst(c).map(x => ({ c, x })));
+    let it = insts.filter(({ x }) => all.some(w => w.length > 3 && words(x.t.desc).includes(w))).sort((a, b) => a.x.paid - b.x.paid)[0];
+    if (it && !inst1 && !(amt0 == null || Math.abs(num(amt0) - it.x.per) <= 1)) it = null;
+    if (!it && inst1 && insts.length === 1) it = insts[0];
+    if (it) { out.type = 'pago'; out.acct = it.c.id; out.instOf = it.x.t.id; out.auto = it.x.per; out.payDesc = 'Mensualidad ' + it.x.n + ' de ' + it.x.of + ' • ' + (it.x.t.desc || catById(it.x.t.cat).name); if (card) cutHits(card); src2(); return; }
+    // compromiso
+    const bill = S.bills.filter(b => { const w = words(b.name).filter(x => x.length > 2 && !STOPW.has(x)); return w.length && w.every(x => all.includes(x)) && all.every(x => w.includes(x)); })[0];
+    if (bill) { const t = today(); out.type = 'abono'; out.billId = bill.id; out.auto = Math.max(0, bill.kind === 'deuda' ? bill.amount - billAbonos(bill) : bill.amount - billPaidIn(bill, t.getFullYear(), t.getMonth())); src2(); return; }
+    // tarjeta
+    if (card) cutHits(card);
+    if ((card || tdc || inst1) && !rest0().length && S.accounts.some(isCredit)) {
+      const c = card ? card.a : S.accounts.filter(isCredit).sort((a, b) => (cardInfo(b).pngi > 0) - (cardInfo(a).pngi > 0) || cardInfo(a).showDue - cardInfo(b).showDue || used(b) - used(a))[0], ci = cardInfo(c);
+      out.type = 'pago'; out.acct = c.id; out.auto = min ? ci.minRest : /\b(total|todo|completo|generar|liquide|corte)\b/.test(n) ? ci.pngi : 0; out.nada = out.auto <= 0 && (min || /\b(total|todo|completo|generar|liquide|corte)\b/.test(n)); src2(); return;
+    }
+    no();
+  };
+  payTry(); const paying = out.type === 'pago' || out.type === 'abono';
   // forma de pago
-  if (eat(/\b(?:en |con )?(?:efectivo|cash)\b/)) out.method = 'efectivo';
+  if (paying) { /* ya se entendió con el pago */ }
+  else if (eat(/\b(?:en |con )?(?:efectivo|cash)\b/)) out.method = 'efectivo';
   else if (eat(/\b(?:por |con )?(?:transferencia|transferi|spei)\b/)) out.method = 'transferencia';
   else if (eat(/\b(?:con |en |a )?(?:la |mi )?(?:tarjeta de |tarjeta )?(?:debito|tdd)\b/)) out.method = 'debito';
   else if (eat(/\b(?:con |en |a )?(?:la |mi )?(?:tarjeta de |tarjeta )?(?:credito|tdc)\b/)) out.method = 'credito';
-  // cuenta o tarjeta
-  const okT = a => out.type === 'ingreso' || out.type === 'retiro' ? !isCredit(a) && (out.type !== 'retiro' || a.type !== 'efectivo') : out.type === 'pago' ? isCredit(a) : !out.method || (out.method === 'credito' ? isCredit(a) : out.method === 'efectivo' ? a.type === 'efectivo' : a.type === 'debito' || a.type === 'cuenta');
-  const used = a => S.txs.reduce((x, t) => (t.from === a.id || t.to === a.id) && (t.ts || 0) > x ? t.ts || 0 : x, 0);
-  const has = p => new RegExp('(?:^|[^a-z0-9])(' + p.replace(/[^a-z0-9 ]/g, '.').replace(/ /g, '[^a-z0-9]+') + ')(?=$|[^a-z0-9])').exec(n);
-  let best = null;
-  for (const a of S.accounts.filter(okT)) {
-    const bank = nrm(a.bank).trim(), hits = []; let sc = 0;
-    const hit = (p, w) => { const h = p && has(p); if (!h) return false; const i = h.index + h[0].length - h[1].length, pre = /\b(?:con|en|de)(?: la| el| mi)? *(?:tarjeta *)?$/.exec(n.slice(0, i)); sc += w + (pre && /^con/.test(pre[0]) ? 2 : 0); hits.push([i, h[1].length]); return true; };
-    if (bank && ![bank, ...(BANKALIAS[bank.replace(/[^a-z0-9]/g, '')] || [])].some(p => hit(p, 3))) { /* sin banco */ }
-    if (a.last4) hit(String(a.last4), 4);
-    const bw = words(bank), pw = words(a.product);
-    for (const w of words(a.name)) if (w.length > 2 && !STOPW.has(w) && !bw.includes(w) && !/^(credito|debito|banco|cuenta|efectivo)$/.test(w)) hit(w, pw.includes(w) ? 1 : 2);
-    if (sc >= 2) { const r = { a, sc, hits, u: used(a) }; if (!best || sc > best.sc || (sc === best.sc && r.u > best.u)) best = r; }
-  }
-  if (best) { out.acct = best.a.id; for (const [i, len] of best.hits) { const pre = /\b(?:con|en|de|a)?(?: ?\b(?:la|el|mi))? *(?:tarjeta *)?(?:de *)?$/.exec(n.slice(0, i)); cut(pre ? pre.index : i, len + (pre ? i - pre.index : 0)); } }
+  if (plan && !out.method) out.method = 'credito'; // a meses o a plazos solo con tarjeta de crédito
+  const okT = a => out.type === 'ingreso' || out.type === 'retiro' ? !isCredit(a) && (out.type !== 'retiro' || a.type !== 'efectivo') : !out.method || (out.method === 'credito' ? isCredit(a) : out.method === 'efectivo' ? a.type === 'efectivo' : a.type === 'debito' || a.type === 'cuenta');
+  const best = paying ? null : find(okT); if (best) { out.acct = best.a.id; cutHits(best); }
   // monto: con $ o "pesos" manda; si no, el número más grande que no sea una medida
   const nums = [...n.matchAll(/(\$ ?)?(\d{1,3}(?:[, ]\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)( ?mil\b(?: (\d{1,3})\b)?| ?k\b)?( ?(?:pesos|mxn|varos)\b)?/g)]
     .filter(x => x[1] || x[5] || !/^ ?(?:ml|kg|kilos?|g|gr|gramos|lt|lts|l|litros?|pzas?|piezas|%|x)\b/.test(n.slice(x.index + x[0].length)))
@@ -2304,11 +2354,11 @@ function parseQuick(raw) {
   if (pick) { out.amount = Math.round(pick.v * 100) / 100; cut(pick.i, pick.len); }
   else {
     // cantidad dictada con palabras: "mil doscientos cincuenta"
-    const w = '(?:' + Object.keys(NUMW).join('|') + '|mil)'; m = new RegExp('\\b' + w + '(?: (?:y )?' + w + ')*(?: pesos)?\\b').exec(n);
-    if (m) { let tot = 0, cur = 0; for (const x of m[0].split(' ')) { if (x === 'mil') { tot += (cur || 1) * 1000; cur = 0; } else if (x in NUMW) cur += NUMW[x]; } tot += cur; if (tot > 1) { out.amount = tot; cut(m.index, m[0].length); } }
+    m = new RegExp('\\b' + RXNW + '(?: (?:y )?' + RXNW + ')*(?: pesos)?\\b').exec(n);
+    if (m) { const tot = wordNum(m[0]); if (tot > 1) { out.amount = tot; cut(m.index, m[0].length); } }
   }
   eat(/\bpesos\b/);
-  if (out.type === 'gasto') eat(/^\s*(?:gaste|pague|compre|gasto|pago)\b/); if (out.type === 'pago') { eat(/\b(?:pague|pago|abone|abono)\b/); eat(/\b(?:de |a )?(?:la |mi )?tarjeta\b/); }
+  if (out.type === 'gasto') eat(/^\s*(?:gaste|pague|compre|gasto|pago)\b/);
   if (out.type === 'ingreso') eat(/\b(?:recibi|me pagaron|me depositaron|ingreso|cobre)\b/);
   let d = src.replace(/[$,;]+/g, ' ').replace(/\s+/g, ' ').trim();
   for (let i = 0; i < 4; i++) d = d.replace(/^(?:de|del|en|con|por|para|a|al|y|la|el|un|una)\s+/i, '').replace(/(?:^|\s+)(?:de|del|en|con|por|para|a|al|y|la|el|mi|un|una)$/i, '').trim();
@@ -2318,14 +2368,24 @@ function parseQuick(raw) {
     const k = words(d).filter(x => x.length > 3), x = k.length && [...S.txs].filter(t => t.type === 'gasto' && acc(t.from) && k.every(q => words(t.desc).includes(q))).sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0))[0];
     if (x) { out.acct = x.from; out.method = methodOf(x); }
   }
-  if (out.msi && !out.method && !(out.acct && !isCredit(acc(out.acct)))) out.method = 'credito';
+  if (paying) {
+    if (!out.amount && out.auto) out.amount = Math.round(out.auto * 100) / 100; out.desc = out.payDesc || ''; delete out.cat;
+    if (!out.src && !out.method) { const l = S.txs.filter(t => (out.type === 'pago' ? t.type === 'pago' && t.to === out.acct : t.billId === out.billId) && acc(t.from)).sort((a, b) => (b.ts || 0) - (a.ts || 0))[0]; if (l) { out.src = l.from; out.method = methodOf(l); } }
+    out.ready = out.amount > 0; return out;
+  }
+  if (plan && out.method === 'credito') {
+    if (per && out.amount && per > out.amount) [per, out.amount] = [out.amount, per];
+    if (per && !out.amount && out.msi) out.amount = Math.round(per * out.msi * 100) / 100;
+    if (per && out.msi && !sure && Math.abs(per * out.msi - out.amount) > out.amount * 0.01) plan = 'fijo';
+    out.plan = plan; if (plan === 'fijo') out.fixedPay = per;
+  }
   if (out.acct && !(out.method === 'transferencia' && !isCredit(acc(out.acct)))) out.method = { efectivo: 'efectivo', credito: 'credito' }[acc(out.acct).type] || (out.type === 'ingreso' ? 'transferencia' : 'debito');
   if (out.type === 'ingreso' && out.method === 'debito') out.method = 'transferencia';
-  if (out.method !== 'credito') delete out.msi;
-  return out;
+  if (!out.plan) delete out.msi;
+  out.ready = out.amount > 0 && (!out.plan || !!out.msi) && (out.plan !== 'fijo' || out.fixedPay > 0); return out;
 }
 const micSvg = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5v3"/></svg>';
-const quickBox = () => `<div class="qk"><label for="qin">Registro rápido</label><div class="qkr"><input id="qin" type="text" enterkeyhint="done" autocomplete="off" placeholder="250 gasolina BBVA"><button type="button" id="qmic" aria-label="Dictar">${micSvg}</button></div><div id="qout" aria-live="polite"><span class="small mute">Escribe o dicta el gasto y se llena solo.</span></div></div>`;
+const quickBox = () => `<div class="qk"><label for="qin">Registro rápido</label><div class="qkr"><input id="qin" type="text" enterkeyhint="done" autocomplete="off" placeholder="250 gasolina BBVA"><button type="button" id="qmic" aria-label="Dictar">${micSvg}</button></div><div id="qout" aria-live="polite"><span class="small mute">Escribe o dicta: un gasto, “6000 lavadora a 12 meses sin intereses” o “pagué 3000 a la BBVA”.</span></div></div>`;
 let micOn = null;
 function dictate(btn, inp) {
   const R = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -2341,18 +2401,26 @@ function dictate(btn, inp) {
 }
 function bindQuick(dlg, apply) {
   const i = $('#qin', dlg), o = $('#qout', dlg); if (!i) return; const empty = o.innerHTML;
-  const go = () => { const q = parseQuick(i.value); if (q.loan) return loanForm({ who: q.who, amount: q.amount || '', from: q.acct, date: q.date, desc: q.desc }); const s = $('#saveb', dlg); if (s) s.click(); };
+  const go = () => { const q = parseQuick(i.value); if (q.cobro) return loanPayForm(q.cobro, q.amount); if (q.loan) return loanForm({ who: q.who, amount: q.amount || '', from: q.acct, date: q.date, desc: q.desc }); const s = $('#saveb', dlg); if (s) s.click(); };
   i.oninput = () => {
     if (!i.value.trim()) { o.innerHTML = empty; apply(null); return; }
     const q = parseQuick(i.value);
-    if (q.loan) o.innerHTML = `<div class="qkc"><span class="chip acc">Préstamo${q.who ? ' a ' + esc(q.who) : ''}</span>${q.amount ? `<span class="chip">${money(q.amount)}</span>` : ''}</div><button type="button" class="btn p" id="qgo">Anotar lo que te debe</button>`;
+    if (q.cobro) o.innerHTML = `<div class="qkc"><span class="chip acc">${esc(q.cobro.who)} te pagó</span>${q.amount ? `<span class="chip ok">${money(q.amount)}</span>` : ''}</div><button type="button" class="btn p" id="qgo">Registrar lo que te pagó</button>`;
+    else if (q.loan) o.innerHTML = `<div class="qkc"><span class="chip acc">Préstamo${q.who ? ' a ' + esc(q.who) : ''}</span>${q.amount ? `<span class="chip">${money(q.amount)}</span>` : ''}</div><button type="button" class="btn p" id="qgo">Anotar lo que te debe</button>`;
     else {
-      const r = apply(q), T = { ingreso: 'Ingreso', pago: 'Pago de tarjeta', retiro: 'Retiro' }[q.type];
-      o.innerHTML = `<div class="qkc">${T ? `<span class="chip acc">${T}</span>` : ''}<span class="chip ${q.amount ? 'ok' : 'bad'}">${q.amount ? money(q.amount) : 'Falta el monto'}</span>${r.cat ? `<span class="chip">${esc(catById(r.cat).name)}</span>` : ''}${r.acct ? `<span class="chip">${esc((acc(r.acct) || {}).name || '')}</span>` : ''}${q.msi ? `<span class="chip">${q.msi} MSI</span>` : ''}<span class="chip">${q.date === ymd(today()) ? 'Hoy' : esc(fdayW(q.date))}</span></div>${q.amount ? '<button type="button" class="btn p" id="qgo">Guardar</button>' : ''}`;
+      const r = apply(q), chip = (t, c = '') => t ? `<span class="chip ${c}">${esc(t)}</span>` : '', name = id => (acc(id) || {}).name || '';
+      const T = { ingreso: 'Ingreso', pago: q.instOf ? 'Pago de mensualidad' : 'Pago de tarjeta', retiro: 'Retiro', abono: 'Pago de compromiso' }[q.type];
+      const extra = q.fixedPay && q.msi ? q.fixedPay * q.msi - q.amount : 0;
+      const how = q.plan === 'fijo' ? chip((q.msi ? q.msi + ' plazos fijos' : 'Plazos fijos') + (q.fixedPay ? ' de ' + money(q.fixedPay) : ''), 'acc') + (extra > 0.5 ? chip('+' + money(extra) + ' de intereses', 'warn') : '') : q.plan ? chip(q.msi ? q.msi + ' meses sin intereses' + (q.amount ? ' de ' + money(q.amount / q.msi) : '') : 'Meses sin intereses', 'acc') : q.type === 'gasto' && isCredit(acc(r.acct)) ? chip('Contado') : '';
+      const paid = q.type === 'pago' || q.type === 'abono';
+      o.innerHTML = `<div class="qkc">${chip(T, 'acc')}${chip(q.amount ? money(q.amount) : q.nada ? 'Ese pago ya está cubierto' : 'Falta el monto', q.amount || q.nada ? 'ok' : 'bad')}${r.cat ? chip(catById(r.cat).name) : ''}${chip(q.type === 'abono' ? (S.bills.find(b => b.id === q.billId) || {}).name : name(r.acct))}${q.instOf ? chip(q.desc) : ''}${how}${paid && r.src ? chip('Desde ' + name(r.src)) : ''}${chip(q.date === ymd(today()) ? 'Hoy' : fdayW(q.date))}</div>`
+        + (q.plan && !q.msi ? `<div class="qkn">¿A cuántos ${q.plan === 'fijo' ? 'plazos' : 'meses'}?</div><div class="qkm">${[3, 6, 9, 12, 18, 24].map(k => `<button type="button" class="btn sm" data-qm="${k}">${k}</button>`).join('')}</div>` : q.plan === 'fijo' && !q.fixedPay ? '<div class="qkn">¿Cuánto pagas por mes? Agrega, por ejemplo, “650 al mes”.</div>' : '')
+        + (q.ready ? '<button type="button" class="btn p" id="qgo">Guardar</button>' : '');
+      $$('[data-qm]', o).forEach(b => b.onclick = () => { i.value = i.value.trim() + ' a ' + b.dataset.qm + (q.plan === 'fijo' ? ' plazos fijos' : ' msi'); i.oninput(); });
     }
     const b = $('#qgo', o); if (b) b.onclick = go;
   };
-  i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (parseQuick(i.value).amount) go(); } };
+  i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const q = parseQuick(i.value); if (q.ready || q.loan || q.cobro) go(); } };
   $('#qmic', dlg).onclick = e => dictate(e.currentTarget, i);
 }
 
@@ -2417,10 +2485,10 @@ function loanForm(l = {}) {
     }
   });
 }
-function loanPayForm(l) {
+function loanPayForm(l, amt0) {
   const rest = loanRest(l), last = S.txs.filter(t => t.kind === 'cobro').sort((a, b) => (b.ts || 0) - (a.ts || 0))[0], ot = loanOut(l), liq = S.accounts.filter(a => !isCredit(a));
   const sel = (last && acc(last.to) || (ot && !isCredit(acc(ot.from)) && acc(ot.from)) || liq[0] || {}).id;
-  modal(l.who + ' te pagó', `<form class="f" id="pf" onsubmit="return false"><label>¿Cuánto?<input name="amount" type="number" inputmode="decimal" step="0.01" min="0" value="${rest.toFixed(2)}"><span class="hint">Te debe ${money(rest)}</span></label><label>Fecha<input name="date" type="date" value="${ymd(today())}"></label><label class="full">¿A dónde llegó?<select name="to">${acctOpts(sel, 'No sumar a ninguna cuenta', liq)}</select></label></form>`, '<button class="btn" data-close="1">Cancelar</button><button class="btn p" id="saveb">Guardar</button>', dlg => {
+  modal(l.who + ' te pagó', `<form class="f" id="pf" onsubmit="return false"><label>¿Cuánto?<input name="amount" type="number" inputmode="decimal" step="0.01" min="0" value="${(amt0 > 0 ? Math.min(amt0, rest) : rest).toFixed(2)}"><span class="hint">Te debe ${money(rest)}</span></label><label>Fecha<input name="date" type="date" value="${ymd(today())}"></label><label class="full">¿A dónde llegó?<select name="to">${acctOpts(sel, 'No sumar a ninguna cuenta', liq)}</select></label></form>`, '<button class="btn" data-close="1">Cancelar</button><button class="btn p" id="saveb">Guardar</button>', dlg => {
     $('#saveb', dlg).onclick = () => {
       if (!need(dlg, ['amount', 'date'])) return; const v = formData($('#pf', dlg)), amt = Math.round(Number(v.amount) * 100) / 100;
       if (amt > rest + 0.005) { toast('Solo te debe ' + money(rest)); return; }
