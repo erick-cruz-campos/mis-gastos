@@ -1,4 +1,4 @@
-# PixelCartera
+# PixelWallet
 
 App personal para controlar gastos en efectivo, débito y tarjetas de crédito, con avisos de pago, calendario, reportes en PDF y Excel, y seguridad con usuario y contraseña.
 

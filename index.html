@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
-<title>PixelCartera</title>
+<title>PixelWallet</title>
 <meta name="claude:search" content="App personal de finanzas para llevar gastos en efectivo, tarjetas de débito y tarjetas de crédito con fechas de corte, fecha límite de pago y pago mínimo. Incluye avisos de pago, compromisos con abonos, presupuestos, calendario de tareas con estilo tipo Google o tipo Apple, reportes en PDF y Excel, y temas de color y tipografía. Similar a una app de control de gastos o presupuesto personal.">
 <meta name="theme-color" content="#13242e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="PixelCartera">
+<meta name="apple-mobile-web-app-title" content="PixelWallet">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -31,7 +31,7 @@ a{color:var(--acc)}
 .scroll{overflow-x:auto}
 /* barra superior */
 .top{background:var(--band);color:var(--bandink);padding:calc(10px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left));display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:20}
-.top .logo{width:34px;height:34px;border-radius:10px;background:var(--acc);display:grid;place-items:center;flex:none}
+.top .logo{width:40px;height:40px;display:grid;place-items:center;flex:none}
 .top h1{font-size:20px;font-weight:800;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .top .add{background:var(--acc);color:#fff;border:0;border-radius:999px;height:44px;padding:0 18px;font-weight:700;display:flex;align-items:center;gap:6px;cursor:pointer}
 .top .hb{width:44px;height:44px;border-radius:12px;border:0;background:#ffffff1a;color:#fff;display:grid;place-items:center;cursor:pointer;flex:none}
@@ -45,7 +45,7 @@ body.priv main,body.priv #modal{filter:blur(14px)}
 .tkhd{display:flex;align-items:center;gap:12px;color:#fff}
 .tkhd div{display:flex;flex-direction:column;line-height:1.25}
 .tkhd b{font-size:21px;font-weight:800}.tkhd span{font-size:15px;color:#dbe6eb}
-.tklogo{width:52px;height:52px;border-radius:14px;background:#d6127e;display:grid;place-items:center;flex:none}
+.tklogo{width:60px;height:60px;display:grid;place-items:center;flex:none}
 .tkpaper{background:#fff;border-radius:18px 18px 0 0;padding:20px 20px 8px}
 .tkpaper h2{margin:0 0 4px;font-size:26px;font-weight:800;color:#18262e}
 .tkrow{display:flex;justify-content:space-between;gap:12px;font-size:17px;padding:10px 0;border-bottom:2px dotted #c3ccc8}
@@ -373,7 +373,7 @@ nav.tabs a span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-spac
 .imr .t{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.imr .d{font-size:15px;color:var(--mute)}
 .imr select{grid-column:2/-1;height:42px;font-size:16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 10px;width:100%}.imr.off .t,.imr.off>b{opacity:.65}
 .dlg.imp{padding-bottom:0}.dlg.imp .ft{position:sticky;bottom:0;background:var(--bg);padding:12px 0 calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}.btn:disabled{opacity:.5;cursor:default}
-/* 1.18.1: nada más ancho que la pantalla; si algo se sale, el menú fijo de abajo se va con él */
+/* 1.19.1: nada más ancho que la pantalla; si algo se sale, el menú fijo de abajo se va con él */
 .dlg{overflow:hidden auto;overscroll-behavior:contain}
 @media(max-width:899px){html:has(.ov){overflow:hidden}}
 .row>.amt,.row>.num,.frow>.num{flex:none;max-width:100%}
@@ -390,8 +390,8 @@ nav.tabs{grid-template-columns:1fr 1.25fr 1fr 1.1fr .8fr}
 </head>
 <body>
 <header class="top">
-  <div class="logo" aria-hidden="true"><svg width="24" height="24" viewBox="-1 -3 14 14" shape-rendering="crispEdges"><rect x="3" y="0" width="6" height="1" fill="#bfe3ee"/><rect x="2" y="1" width="8" height="1" fill="#bfe3ee"/><rect x="0" y="2" width="11" height="1" fill="#fff"/><rect x="0" y="3" width="12" height="1" fill="#fff"/><rect x="0" y="4" width="8" height="2" fill="#fff"/><rect x="8" y="4" width="4" height="2" fill="#13242e"/><rect x="0" y="6" width="12" height="1" fill="#fff"/><rect x="0" y="7" width="11" height="1" fill="#fff"/></svg></div>
-  <h1 id="apptitle">PixelCartera</h1>
+  <div class="logo" aria-hidden="true"><img src="icons/cartera.png" alt="" width="40" height="40"></div>
+  <h1 id="apptitle">PixelWallet</h1>
   <button class="hb" id="bell" type="button" data-act="bell" aria-label="Avisos" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><span class="badge" hidden></span></button>
   <button class="hb" id="eye" type="button" aria-label="Ocultar importes"></button>
   <button class="hb" id="lockb" type="button" aria-label="Bloquear" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg></button>

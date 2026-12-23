@@ -1,6 +1,6 @@
 {
-  "name": "PixelCartera",
-  "short_name": "PixelCartera",
+  "name": "PixelWallet",
+  "short_name": "PixelWallet",
   "description": "Control de gastos, tarjetas de crédito, avisos de pago y calendario.",
   "lang": "es-MX",
   "start_url": "./",
