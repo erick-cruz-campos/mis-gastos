@@ -1,7 +1,7 @@
 /* Service worker de PixelWallet.
    Las actualizaciones NO se aplican solas: la versión nueva se descarga en segundo plano
    y espera hasta que el usuario toca "Actualizar". Los datos (localStorage) nunca se tocan aquí. */
-const VERSION = '1.19.0';
+const VERSION = '1.19.1';
 const C = 'mis-gastos-' + VERSION;
 const FILES = ['./', 'index.html', 'app.js', 'nube.js', 'manifest.webmanifest', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'vendor/xlsx.full.min.js', 'vendor/qrcode.js', 'icons/icon-192.png', 'icons/cartera.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); });
