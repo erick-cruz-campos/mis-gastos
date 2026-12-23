@@ -3,7 +3,7 @@
    y espera hasta que el usuario toca "Actualizar". Los datos (localStorage) nunca se tocan aquí. */
 const VERSION = '1.17.0';
 const C = 'mis-gastos-' + VERSION;
-const FILES = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'vendor/xlsx.full.min.js', 'vendor/qrcode.js', 'icons/icon-192.png', 'icons/icon-512.png'];
+const FILES = ['./', 'index.html', 'app.js', 'nube.js', 'manifest.webmanifest', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'vendor/xlsx.full.min.js', 'vendor/qrcode.js', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); });
 self.addEventListener('message', e => { if (e.data === 'actualizar') self.skipWaiting(); if (e.data === 'version' && e.source) e.source.postMessage({ version: VERSION }); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('mis-gastos-') && k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
