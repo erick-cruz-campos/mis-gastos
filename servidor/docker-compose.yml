@@ -2,7 +2,7 @@
 services:
   api:
     image: node:22-alpine
-    command: node /app/server.js
+    command: ["node", "-e", "eval(require('zlib').gunzipSync(Buffer.from(require('fs').readFileSync('/app/server.b64','utf8'),'base64')).toString())"]
     restart: unless-stopped
     init: true
     cap_drop: [ALL]
@@ -13,115 +13,11 @@ services:
       ORIGENES: https://erick-cruz-campos.github.io
       LLAVE_PUBLICA: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEnRzUsQtUcl4mhzz1MUsuczDqhgYS8fUlXvzbZ0TDi8AkMXvyDp2MDG0yQBAKHtoEfqu7+aiGfRBzDJt81jBCEQ==
     ports: ["127.0.0.1:3020:3000"]
-    configs: [{source: srv, target: /app/server.js}]
+    configs: [{source: srv, target: /app/server.b64}]
     volumes: ["datos:/datos"]
     logging: {options: {max-size: 5m, max-file: "2"}}
 configs:
   srv:
-    content: |
-      // Servidor de respaldos de PixelCartera. Sin dependencias. Solo guarda archivos ya cifrados por la app.
-      const http = require('http'), fs = require('fs'), path = require('path'), C = require('crypto');
-      const DIR = process.env.DATOS || '/datos', ORIG = (process.env.ORIGENES || '').split(',').filter(Boolean);
-      const PUB = C.createPublicKey({ key: Buffer.from(process.env.LLAVE_PUBLICA, 'base64'), format: 'der', type: 'spki' });
-      const MAX = 5e6, KEEP = 30, DEVS = 5, PER_LIC = 5, CUPO = 60e6;
-      const sha = s => C.createHash('sha256').update(s).digest('hex');
-      const same = (a, b) => !!a && !!b && a.length === b.length && C.timingSafeEqual(Buffer.from(a), Buffer.from(b));
-      const err = (s, e) => Object.assign(new Error(e), { s });
-      const KEY = /^[\w-]{43}$$/, FILE = /^\d{4}-\d\d-\d\d_[a-f0-9]{12}$$/;
-      fs.mkdirSync(DIR + '/u', { recursive: true });
-
-      const udir = id => path.join(DIR, 'u', id), meta = id => path.join(udir(id), 'meta.json');
-      const load = id => { try { return JSON.parse(fs.readFileSync(meta(id), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
-      function write(f, data) { // escritura atómica: nunca deja un respaldo a medias
-        const t = f + '.tmp', h = fs.openSync(t, 'w', 0o600);
-        try { fs.writeSync(h, data); fs.fsyncSync(h); } finally { fs.closeSync(h); }
-        fs.renameSync(t, f);
-      }
-      const store = (id, m) => write(meta(id), JSON.stringify(m));
-      const uname = u => { u = String(u || '').trim().toLowerCase(); if (!u || u.length > 40) throw err(400, 'usuario'); return u; };
-      const wrOK = w => !!w && typeof w.salt === 'string' && !!w.w && typeof w.w.ct === 'string' && JSON.stringify(w).length < 600;
-
-      function license(code) { // mismo código firmado que activa la app
-        try {
-          const [p, s] = String(code).split('.');
-          if (!C.verify('sha256', Buffer.from(p), { key: PUB, dsaEncoding: 'ieee-p1363' }, Buffer.from(s, 'base64url'))) return null;
-          const i = JSON.parse(Buffer.from(p, 'base64url'));
-          return (i.exp && Date.now() > i.exp) || (i.app && i.app !== 'mis-gastos') ? null : sha(p);
-        } catch (e) { return null; }
-      }
-      const hits = new Map();
-      setInterval(() => hits.clear(), 9e5).unref();
-      function limit(k, n) { const c = (hits.get(k) || 0) + 1; hits.set(k, c); if (c > n) throw err(429, 'espera'); }
-
-      function newToken(id, m) {
-        const dev = C.randomBytes(6).toString('hex'), t = C.randomBytes(32).toString('base64url');
-        m.tok = [...m.tok, { h: sha(t), dev }].slice(-DEVS); store(id, m);
-        return { token: id + '.' + t };
-      }
-      function auth(q) {
-        const [id, t] = String(q.headers.authorization || '').replace('Bearer ', '').split('.');
-        const m = /^[a-f0-9]{64}$$/.test(id) && t ? load(id) : null, k = m && m.tok.find(x => same(x.h, sha(t)));
-        if (!k) throw err(401, 'sesion');
-        return { id, m, k };
-      }
-      const files = id => fs.readdirSync(udir(id)).filter(f => FILE.test(f)).sort();
-
-      const R = {
-        'GET /salud': () => ({ ok: true }),
-        'POST /registro': (q, b, ip) => {
-          limit('r' + ip, 20);
-          const lic = license(b.codigo), u = uname(b.usuario), id = sha(u);
-          if (!lic) throw err(403, 'licencia');
-          if (!KEY.test(b.ap) || !KEY.test(b.ar) || !wrOK(b.wr)) throw err(400, 'datos');
-          const old = load(id);
-          if (old) { limit('e' + ip + id, 10); if (!same(old.ap, sha(b.ap))) throw err(409, 'ocupado'); old.ar = sha(b.ar); old.wr = b.wr; return newToken(id, old); }
-          if (fs.readdirSync(DIR + '/u').filter(x => (load(x) || {}).lic === lic).length >= PER_LIC) throw err(403, 'cuentas');
-          fs.mkdirSync(udir(id), { recursive: true });
-          return newToken(id, { ap: sha(b.ap), ar: sha(b.ar), wr: b.wr, lic, tok: [] });
-        },
-        'POST /recuperar': (q, b, ip) => { limit('w' + ip, 20); const m = load(sha(uname(b.usuario))); if (!m) throw err(401, 'clave'); return { wr: m.wr }; },
-        'POST /entrar': (q, b, ip) => {
-          const id = sha(uname(b.usuario)); limit('e' + ip + id, 10); limit('E' + ip, 40);
-          const m = load(id), h = sha(String(b.clave));
-          if (!m || !(same(m.ap, h) || same(m.ar, h))) throw err(401, 'clave');
-          return newToken(id, m);
-        },
-        'POST /claves': (q, b) => {
-          const { id, m } = auth(q);
-          if (KEY.test(b.ap)) m.ap = sha(b.ap); if (KEY.test(b.ar)) m.ar = sha(b.ar); if (wrOK(b.wr)) m.wr = b.wr;
-          store(id, m); return { ok: true };
-        },
-        'POST /respaldo': (q, b) => {
-          const { id, k } = auth(q);
-          if (!/^\d{4}-\d\d-\d\d$$/.test(b.dia) || !b.cuerpo || b.cuerpo.vault !== 1 || !b.cuerpo.enc || b.cuerpo.txs) throw err(400, 'sin cifrar');
-          write(path.join(udir(id), b.dia + '_' + k.dev), JSON.stringify(b.cuerpo));
-          for (const f of files(id).filter(f => f.endsWith(k.dev)).slice(0, -KEEP)) fs.unlinkSync(path.join(udir(id), f));
-          let sum = 0; // cupo por cuenta: se van primero las copias más viejas
-          for (const f of files(id).reverse()) { const x = path.join(udir(id), f), z = fs.statSync(x).size; if ((sum += z) > CUPO && sum > z) fs.unlinkSync(x); }
-          return { ok: true };
-        },
-        'GET /respaldos': q => { const { id, k } = auth(q); return files(id).map(f => ({ id: f, mio: f.endsWith(k.dev), at: fs.statSync(path.join(udir(id), f)).mtimeMs })); },
-        'POST /bajar': (q, b) => { const { id } = auth(q); if (!FILE.test(b.id)) throw err(400, 'id'); try { return JSON.parse(fs.readFileSync(path.join(udir(id), b.id), 'utf8')); } catch (e) { throw err(404, 'no existe'); } },
-        'POST /salir': q => { const { id, m, k } = auth(q); m.tok = m.tok.filter(x => x !== k); store(id, m); return { ok: true }; },
-        'POST /borrar': q => { const { id } = auth(q); fs.rmSync(udir(id), { recursive: true }); return { ok: true }; }
-      };
-
-      const srv = http.createServer((q, r) => {
-        const o = q.headers.origin, end = (s, j) => { r.writeHead(s, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin', ...(ORIG.includes(o) ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Max-Age': '86400' } : {}) }); r.end(s === 204 ? '' : JSON.stringify(j)); };
-        if (q.method === 'OPTIONS') return end(204);
-        const fn = R[q.method + ' ' + q.url.split('?')[0]]; if (!fn) return end(404, { error: 'ruta' });
-        let n = 0, big = false; const parts = [];
-        q.on('data', d => { n += d.length; if (n > MAX) { if (!big) { big = true; end(413, { error: 'grande' }); q.destroy(); } } else parts.push(d); });
-        q.on('error', () => {});
-        q.on('end', () => {
-          if (big) return;
-          try {
-            let b = {}; if (n) { try { b = JSON.parse(Buffer.concat(parts)) || {}; } catch (e) { throw err(400, 'json'); } }
-            end(200, fn(q, b, q.headers['x-real-ip'] || q.socket.remoteAddress));
-          } catch (e) { if (!e.s) console.error(e); end(e.s || 500, { error: e.s ? e.message : 'servidor' }); }
-        });
-      });
-      srv.listen(process.env.PUERTO || 3000, () => console.log('respaldos listo'));
-      process.on('SIGTERM', () => srv.close(() => process.exit(0)));
+    content: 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
 volumes:
   datos:
