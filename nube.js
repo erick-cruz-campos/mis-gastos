@@ -185,6 +185,15 @@ window.crearNube = ctx => {
       if (!connected()) return;
       try { const s = await getSes(); await setSes({ t: s.t, pend: { ...s.pend, ...(pass ? { ap: await passKey(st.user, pass) } : {}), ar: await rawKey(raw), wr: VA.sec.wr } }); changed(); } catch (e) {}
     },
+    linked: connected,
+    // Al reiniciar la app: intenta subir lo último y cierra la sesión; sin conexión sigue de todos modos.
+    // Las copias del servidor no se tocan.
+    async leave() {
+      if (!connected()) return;
+      const max = (p, ms) => Promise.race([p.catch(() => {}), new Promise(r => setTimeout(r, ms))]);
+      if (busy) await max(busy, 8000);
+      await max(sync(), 8000); await max(authed('salir', {}), 4000); await forget();
+    },
     // Al quitar la contraseña, la sesión deja de depender de la llave que se va a borrar
     async beforeSecOff() { if (st.ses && st.ses.e) { try { save({ ses: { p: await getSes() }, hash: '' }); } catch (e) {} } }
   };

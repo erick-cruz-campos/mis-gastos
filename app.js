@@ -133,7 +133,7 @@ let db = null, dbPath = null, dl = null;
 // respaldo en la nube (nube.js); si el archivo no está, la app funciona igual
 const nube = window.crearNube ? window.crearNube({ S, VA, $, esc, enc, dec, te, td, rnd, today, ymd, fdate, inFrame, cryptoOK, toast, modal, ask, closeModal: () => closeModal(), backupBody, restoreFile, openBackup, useBackup, saveLocal, unwrapRaw, normCode, bindPw, pwField: (...a) => pwField(...a), license: () => { try { return JSON.parse(localStorage.getItem(LSA) || 'null').code; } catch (e) { return ''; } },
   refresh: () => { renderBell(); if (view === 'ajustes' && !$('#modal').innerHTML) render(); } })
-  : { card: () => '', act() {}, changed() {}, start() {}, async newPass() {}, async beforeSecOff() {}, working: () => false, problem: () => '' };
+  : { card: () => '', act() {}, changed() {}, start() {}, async newPass() {}, async beforeSecOff() {}, async leave() {}, linked: () => false, working: () => false, problem: () => '' };
 const PUBK = ['theme', 'customAcc', 'mode', 'font', 'size', 'name'];
 const pubItem = () => ({ ...Object.fromEntries(PUBK.map(k => [k, S.settings[k]])), sec: VA.sec });
 let lsT;
@@ -978,7 +978,8 @@ V.ajustes = () => {
    ${inFrame ? '' : `<div class="setrow"><div><b>Respaldo fuera del teléfono</b><span class="small mute">Toca “Respaldar y compartir” y elige Google Drive, Gmail o WhatsApp para guardar una copia${VA.sec ? ' (va cifrada con tu contraseña)' : ''}. Último: ${st.lastBackup ? fdate(ymd(new Date(st.lastBackup))) : 'nunca'}.</span></div><button class="btn p" data-act="backup-share">Respaldar y compartir</button></div>
    <div class="setrow"><div><b>Recordarme respaldar</b><span class="small mute">Te avisa en la campana y en Inicio.</span></div><div class="seg">${[[7, 'Cada semana'], [30, 'Cada mes'], [0, 'No']].map(([v, n]) => `<button class="${Number(st.backupEvery ?? 7) === v ? 'on' : ''}" data-act="set" data-k="backupEvery" data-v="${v}">${n}</button>`).join('')}</div></div>
    <div class="setrow"><div><b>Copias automáticas en este teléfono</b><span class="small mute">Cada día que abres la app se guarda una copia; se conservan las de los últimos 7 días.</span></div><div class="btns"><select id="snapsel" aria-label="Copia" style="min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 10px;font-size:15px"><option value="">Cargando…</option></select><button class="btn" data-act="snap-restore">Recuperar</button></div></div>`}
-   <div class="btns"><button class="btn" data-act="backup">Descargar respaldo</button><label class="btn">Restaurar respaldo<input type="file" id="restore" accept=".json,application/json" hidden></label><button class="btn" data-act="demo">Cargar datos de ejemplo</button><button class="btn d" data-act="wipe">Borrar todo</button></div></div>`
+   <div class="btns"><button class="btn" data-act="backup">Descargar respaldo</button><label class="btn">Restaurar respaldo<input type="file" id="restore" accept=".json,application/json" hidden></label><button class="btn" data-act="demo">Cargar datos de ejemplo</button></div></div>
+  <div class="card sect"><h3>Empezar de cero</h3><div class="setrow"><div><b>Reiniciar datos</b><span class="small mute">Borra todo lo que has capturado y deja la app como recién instalada. ${VA.sec ? 'Te pide tu contraseña' : 'Te pide confirmar'} antes de borrar.</span></div><button class="btn d" data-act="reset">Reiniciar datos</button></div></div>`
   };
   return `<div class="ph"><h2>Configuración</h2></div>
   <p class="help">Personaliza colores, letra y estilo del calendario, decide con cuántos días de anticipación quieres avisos, edita los catálogos de bancos y categorías, y haz respaldos de tus datos. Elige una sección con las pestañas.</p>
@@ -1942,6 +1943,50 @@ function verifyThen(title, fn) {
     };
   });
 }
+/* Reiniciar datos: deja la app como recién instalada. Pide la contraseña (no acepta el código del autenticador);
+   si no hay contraseña, pide escribir REINICIAR. Conserva la activación y las copias que ya están en la nube. */
+function resetForm() {
+  const sec = !!VA.sec, cloud = nube.linked();
+  modal('Reiniciar datos', `<p class="help"><b>No se puede deshacer.</b> Se borran tus cuentas, movimientos, ${S.vault.length ? 'contraseñas guardadas, ' : ''}fotos${inFrame ? '' : ', copias en este teléfono'}, configuración${sec ? ' y el acceso con contraseña' : ''}.</p>
+   ${inFrame ? '' : `<p class="small mute" style="margin:0 0 12px">Tu activación se conserva${cloud ? ' y las copias en la nube también: podrás recuperarlas con tu usuario y contraseña' : ''}.</p>`}
+   <div class="btns" style="margin-bottom:14px"><button type="button" class="btn" id="rsbk">Descargar respaldo antes</button></div>
+   <form class="f" id="rsf" onsubmit="return false" style="grid-template-columns:minmax(0,1fr)">${sec ? pwField('rp', 'Contraseña de la app', 'current-password') : inp('rw', 'Escribe REINICIAR para confirmar', 'text', 'autocomplete="off" autocapitalize="characters" spellcheck="false"')}<p class="lockerr" id="rserr" role="alert"></p></form>`,
+  '<button class="btn" data-close="1">Cancelar</button><button class="btn p d" id="rsgo" style="background:var(--bad);border-color:var(--bad);color:#fff">Borrar y reiniciar</button>', dlg => {
+    bindPw(dlg); const err = $('#rserr', dlg), go = $('#rsgo', dlg);
+    $('#rsbk', dlg).onclick = async () => { try { await saveFile('respaldo-pixelwallet-' + fileStamp() + '.json', await backupBody(), 'application/json'); } catch (e) { toast('No se pudo descargar el respaldo'); } };
+    $('#rsf', dlg).onsubmit = e => { e.preventDefault(); go.click(); };
+    go.onclick = async () => {
+      err.textContent = '';
+      if (sec) {
+        const fl = readFails();
+        if (Date.now() < fl.until) { err.textContent = 'Demasiados intentos. Espera ' + Math.ceil((fl.until - Date.now()) / 1000) + ' segundos.'; return; }
+        go.disabled = true; go.textContent = 'Verificando…';
+        let ok = false; try { (await unwrapRaw(VA.sec.wp, $('[name=rp]', dlg).value)).fill(0); ok = true; } catch (e) {}
+        if (!dlg.isConnected) return; // se cerró o se bloqueó mientras verificaba
+        if (!ok) { const n = fl.n + 1; writeFails({ n, until: n >= 5 ? Date.now() + 30000 * 2 ** (n - 5) : 0 }); err.textContent = 'Contraseña incorrecta'; go.disabled = false; go.textContent = 'Borrar y reiniciar'; return; }
+      } else if ($('[name=rw]', dlg).value.trim().toUpperCase() !== 'REINICIAR') { err.textContent = 'Escribe la palabra REINICIAR'; return; }
+      // ya no se puede cancelar: se quitan las salidas del cuadro
+      $$('#modal [data-close]').forEach(x => x.removeAttribute('data-close')); $('#modal .x').style.display = 'none'; $$('button', dlg).forEach(b => { b.disabled = true; });
+      go.textContent = 'Borrando…';
+      try { await resetAll(); } catch (e) { closeModal(); toast('No se pudo borrar todo. Cierra la app, ábrela e intenta de nuevo.'); }
+    };
+  });
+}
+async function resetAll() {
+  for (const n of ['cg-fotos', 'cg-respaldos']) {
+    await idbDo(n, 'readwrite', st => st.clear());
+    if (((await idbDo(n, 'readonly', st => st.getAllKeys())) || []).length) throw new Error(n);
+  }
+  await nube.leave(); await waitFlush();
+  clearTimeout(lsT); clearTimeout(idleT);
+  const docs = KINDS.flatMap(k => S[k].map(it => k + '__' + it.id));
+  VA.sec = null; VA.key = null; VUNLOCK = 0; applyData({}); // desde aquí nada puede volver a guardar los datos viejos
+  await sessClear();
+  if (db) { for (const d of [...docs, 'settings__main', 'pub__main']) remote(d, null); while (flushing || queue.size) await new Promise(r => setTimeout(r, 100)); }
+  for (const k of Object.keys(localStorage)) if (k.startsWith('cg-') && k !== LSA) localStorage.removeItem(k);
+  if (inFrame) { for (const k of Object.keys(UIT)) delete UIT[k]; closeModal(); applyTheme(); location.hash = '#inicio'; render(); toast('Listo, la app empieza de cero'); return; }
+  window.scrollTo(0, 0); history.replaceState(null, '', '#inicio'); location.reload();
+}
 async function totpSetup() {
   if (!VA.key) return;
   const secret = b32enc(rnd(20));
@@ -2003,8 +2048,8 @@ function pwForm(v = {}) {
 }
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
-const APP_VERSION = '1.19.2';
-const NOVEDADES = ['Las pantallas de activación y de inicio de sesión estrenan fondo y muestran el ícono de PixelWallet', 'El menú de abajo se queda fijo y las pantallas se ajustan al ancho de tu celular, sin moverse de lado', 'La app ahora se llama PixelWallet y estrena ícono. Tus datos y tu código de activación siguen igual', 'El registro rápido y el dictado reconocen si es pago de tarjeta, mensualidad o compromiso, y si compraste de contado, a meses sin intereses o a plazos fijos', '¿Con qué pago hoy?: en Inicio y Tarjetas ves qué tarjeta te da más días para pagar sin intereses', 'Registro rápido: en el botón + escribe o dicta “250 gasolina BBVA” y se llenan monto, categoría y tarjeta', 'Importar estado de cuenta (PDF, Excel o CSV) en Movimientos: te dice qué te faltó anotar', 'Me deben: anota préstamos y gastos divididos con sus abonos, sin que cuenten como gasto tuyo', 'Resumen del mes en una frase, comparado con los mismos días del mes anterior', 'Respaldo automático en la nube: actívalo en Configuración > Respaldos y cada cambio se guarda solo, cifrado con tu contraseña', 'Corrección importante: con contraseña activada, los datos y fotos grandes no se guardaban', 'En Mosaicos, cada tarjeta de crédito se ve como una tarjeta de verdad: banco, chip, últimos 4 dígitos, cuánto debes y cuándo pagar', 'Nuevo: elige el diseño de pantallas en Configuración > Apariencia: Mosaicos, Pestañas o Plegable, para casi no tener que hacer scroll', 'Inicio, Tarjetas, Reportes, Compromisos y Más se reorganizaron para caber en una sola vista', 'Movimientos agrupados por día', 'Letra Inter más grande (17 px) y la ayuda de cada pantalla en el botón ?', 'Nuevo nombre: PixelWallet, con ícono de cartera y pantalla de activación tipo ticket', 'Mensualidades que ya traías: separa de la deuda inicial de tu tarjeta las compras a meses que ya venías pagando', 'Pago de mensualidades: liga el pago a la compra a meses de tu tarjeta bancaria o departamental, con botón Pagar mensualidad', 'Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const APP_VERSION = '1.20.0';
+const NOVEDADES = ['Reiniciar datos: en Configuración > Respaldos puedes dejar la app como recién instalada; te pide tu contraseña antes de borrar','Las pantallas de activación y de inicio de sesión estrenan fondo y muestran el ícono de PixelWallet', 'El menú de abajo se queda fijo y las pantallas se ajustan al ancho de tu celular, sin moverse de lado', 'La app ahora se llama PixelWallet y estrena ícono. Tus datos y tu código de activación siguen igual', 'El registro rápido y el dictado reconocen si es pago de tarjeta, mensualidad o compromiso, y si compraste de contado, a meses sin intereses o a plazos fijos', '¿Con qué pago hoy?: en Inicio y Tarjetas ves qué tarjeta te da más días para pagar sin intereses', 'Registro rápido: en el botón + escribe o dicta “250 gasolina BBVA” y se llenan monto, categoría y tarjeta', 'Importar estado de cuenta (PDF, Excel o CSV) en Movimientos: te dice qué te faltó anotar', 'Me deben: anota préstamos y gastos divididos con sus abonos, sin que cuenten como gasto tuyo', 'Resumen del mes en una frase, comparado con los mismos días del mes anterior', 'Respaldo automático en la nube: actívalo en Configuración > Respaldos y cada cambio se guarda solo, cifrado con tu contraseña', 'Corrección importante: con contraseña activada, los datos y fotos grandes no se guardaban', 'En Mosaicos, cada tarjeta de crédito se ve como una tarjeta de verdad: banco, chip, últimos 4 dígitos, cuánto debes y cuándo pagar', 'Nuevo: elige el diseño de pantallas en Configuración > Apariencia: Mosaicos, Pestañas o Plegable, para casi no tener que hacer scroll', 'Inicio, Tarjetas, Reportes, Compromisos y Más se reorganizaron para caber en una sola vista', 'Movimientos agrupados por día', 'Letra Inter más grande (17 px) y la ayuda de cada pantalla en el botón ?', 'Nuevo nombre: PixelWallet, con ícono de cartera y pantalla de activación tipo ticket', 'Mensualidades que ya traías: separa de la deuda inicial de tu tarjeta las compras a meses que ya venías pagando', 'Pago de mensualidades: liga el pago a la compra a meses de tu tarjeta bancaria o departamental, con botón Pagar mensualidad', 'Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
@@ -2810,7 +2855,7 @@ document.addEventListener('click', e => {
     case 'banks': return banksForm();
     case 'demo': closeModal(); return loadDemo();
     case 'undemo': return ask('Borrar datos de ejemplo', 'Se quitarán las cuentas, movimientos y eventos de ejemplo. Lo que tú hayas agregado se queda.', 'Borrar', clearDemo);
-    case 'wipe': return ask('Borrar todo', 'Se eliminarán todas tus cuentas, movimientos, compromisos y eventos. Descarga un respaldo antes si lo necesitas.', 'Borrar todo', () => { for (const k of KINDS) for (const it of [...S[k]]) del(k, it.id); toast('Datos borrados'); });
+    case 'reset': return resetForm();
     case 'backup': return backupData();
     case 'sec-on': return secForm('on');
     case 'sec-change': return secForm('change');
