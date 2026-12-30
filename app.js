@@ -18,6 +18,9 @@ const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto'
 const fdate = s => { if (!s) return ''; const d = typeof s === 'string' ? parse(s) : s; return d.getDate() + ' ' + MESES[d.getMonth()].slice(0, 3) + ' ' + d.getFullYear(); };
 const fdateS = s => { const d = typeof s === 'string' ? parse(s) : s; return d.getDate() + ' ' + MESES[d.getMonth()].slice(0, 3); };
 const inFrame = typeof window.claude !== 'undefined';
+/* iPhone y iPad: Safari y la app agregada a inicio guardan sus datos por separado (el iPad se anuncia como Mac con pantalla táctil) */
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const iosTab = !inFrame && isIOS && navigator.standalone !== true;
 
 /* ---------- datos ---------- */
 const CATS = [
@@ -250,8 +253,9 @@ function applyTheme() {
   const st = S.settings, r = document.documentElement.style;
   const th = THEMES.find(t => t.id === st.theme) || THEMES[0];
   const accC = st.theme === 'custom' && st.customAcc ? st.customAcc : th.acc;
-  const pri = st.theme === 'custom' && st.customAcc ? `color-mix(in srgb, ${st.customAcc} 25%, #101418)` : th.pri;
+  const pri = st.theme === 'custom' && st.customAcc && window.CSS && CSS.supports('color', 'color-mix(in srgb, red, blue)') ? `color-mix(in srgb, ${st.customAcc} 25%, #101418)` : th.pri;
   r.setProperty('--acc', accC); r.setProperty('--pri', pri);
+  document.documentElement.dataset.modo = st.mode === 'claro' ? 'claro' : st.mode === 'oscuro' ? 'oscuro' : 'auto'; // para iPhone sin light-dark()
   r.colorScheme = st.mode === 'claro' ? 'light' : st.mode === 'oscuro' ? 'dark' : '';
   const f = FONTS.find(x => x.id === st.font) || FONTS[0];
   r.setProperty('--font', f.g ? `'${f.id}',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif` : `system-ui,-apple-system,'Segoe UI',Roboto,sans-serif`);
@@ -527,6 +531,11 @@ function catBars(list, total) {
   const max = list[0][1];
   return list.map(([id, v]) => { const c = catById(id); return `<div style="margin:10px 0"><div style="display:flex;justify-content:space-between;gap:8px;font-size:14px"><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${esc(c.color)};margin-right:6px"></i>${esc(c.name)}</span><span class="num"><b>${money(v)}</b> <span class="mute">${total ? Math.round(v / total * 100) : 0}%</span></span></div><div class="bar" style="margin-top:4px"><i style="width:${(v / max * 100).toFixed(1)}%;background:${esc(c.color)}"></i></div></div>`; }).join('');
 }
+function iosTipHTML() {
+  if (!iosTab) return ''; try { if (localStorage.getItem('cg-ios-tip')) return ''; } catch (e) {}
+  const has = S.accounts.some(x => !x.demo);
+  return `<div class="banner i" id="iostip"><div style="flex:1"><b>Ponla en tu pantalla de inicio</b><span class="small">En Safari toca Compartir y luego “Agregar a inicio”. Ábrela siempre desde ese ícono: el iPhone guarda aparte lo que registras aquí en Safari.${has ? ' Para llevarte lo que ya tienes, descarga un respaldo en Configuración y restáuralo desde el ícono.' : ''}</span></div><button class="btn sm" data-act="ios-tip">Entendido</button></div>`;
+}
 function emptyStart() {
   return `<div class="card" style="text-align:center;padding:28px 18px"><h3 style="justify-content:center;font-size:22px">Bienvenido</h3><p class="mute" style="max-width:520px;margin:0 auto 16px">Empieza dando de alta tu efectivo, tus tarjetas de débito y crédito. Después registra gastos, pagos y abonos; la app calcula saldos, fechas de corte, pagos mínimos y te avisa antes de cada fecha límite.</p><div class="btns" style="justify-content:center"><button class="btn p" data-act="new-acc">Agregar efectivo o débito</button><button class="btn p" data-act="new-card">Agregar tarjeta de crédito</button><button class="btn" data-act="demo">Probar con datos de ejemplo</button></div></div>`;
 }
@@ -626,7 +635,7 @@ V.inicio = () => {
     <div><div class="k">Gastado en ${MESES[t0.getMonth()].slice(0, 3).toLowerCase()}</div><div class="v2 num">${money(mt.out)}</div></div>
   </section>`;
   return `
-  ${demo ? `<div class="banner w"><div style="flex:1"><b>Estás viendo datos de ejemplo</b><span class="small">Bórralos cuando quieras empezar con los tuyos.</span></div><button class="btn sm" data-act="undemo">Borrar ejemplo</button></div>` : ''}
+  ${iosTipHTML()}${demo ? `<div class="banner w"><div style="flex:1"><b>Estás viendo datos de ejemplo</b><span class="small">Bórralos cuando quieras empezar con los tuyos.</span></div><button class="btn sm" data-act="undemo">Borrar ejemplo</button></div>` : ''}
   ${late.length ? `<div class="banner"><div style="flex:1"><b>${late.length === 1 ? 'Tienes un pago urgente' : 'Tienes ' + late.length + ' pagos urgentes'}</b><span class="small">${esc(late[0].title)} • ${esc(whenTxt(late[0].date))}</span></div><a class="btn sm" href="${late[0].href}">Ver</a></div>` : ''}
   ${!S.accounts.length ? '<div class="sect">' + emptyStart() + '</div>' : ''}
   ${hero}
@@ -653,12 +662,12 @@ V.movimientos = () => {
 
 function ccVisual(c) {
   const col = c.color || '#13242e';
-  return `<div class="cc" style="background:linear-gradient(135deg,${esc(col)},color-mix(in srgb,${esc(col)} 55%,#000))"><div class="b"><span>${esc(c.bank || 'Banco')}</span><span style="font-size:13px;opacity:.9">${esc(c.cardType || '')}</span></div><div class="chipx"></div><div class="n">•••• •••• •••• ${esc(c.last4 || '0000')}</div><div class="bt"><span>${esc(c.product || c.name)}</span><b style="font-size:15px">${esc(c.network || '')}</b></div></div>`;
+  return `<div class="cc" style="background:${esc(col)};background:linear-gradient(135deg,${esc(col)},color-mix(in srgb,${esc(col)} 55%,#000))"><div class="b"><span>${esc(c.bank || 'Banco')}</span><span style="font-size:13px;opacity:.9">${esc(c.cardType || '')}</span></div><div class="chipx"></div><div class="n">•••• •••• •••• ${esc(c.last4 || '0000')}</div><div class="bt"><span>${esc(c.product || c.name)}</span><b style="font-size:15px">${esc(c.network || '')}</b></div></div>`;
 }
 function ccTile(c, ci) {
   const col = c.color || '#13242e', u = Math.min(100, ci.use * 100);
   const due = ci.late ? 'Pago vencido' : ci.pngi > 0 ? 'Paga ' + money(ci.pngi) + ' antes del ' + fdateS(ci.showDue) : 'Sin saldo por pagar este mes';
-  return `<span class="cc ccm" style="background:linear-gradient(135deg,${esc(col)},color-mix(in srgb,${esc(col)} 55%,#000))">
+  return `<span class="cc ccm" style="background:${esc(col)};background:linear-gradient(135deg,${esc(col)},color-mix(in srgb,${esc(col)} 55%,#000))">
    <span class="b"><span>${esc(c.bank || c.name)}</span><span class="ty">${esc(c.cardType || '')}</span></span>
    <span class="mid"><span class="chipx"></span><span class="dv"><span class="k">Debes</span><b class="num">${money(ci.debt)}</b></span></span>
    <span class="n">•••• ${esc(c.last4 || '0000')}</span>
@@ -1516,6 +1525,11 @@ async function saveFile(filename, data, mime) {
   }
   if (inFrame) { toast('Las descargas no están disponibles en esta vista'); return; }
   const blob = data instanceof Blob ? data : new Blob([data], { type: mime });
+  // App en la pantalla de inicio del iPhone: la hoja de compartir deja guardar en Archivos; la descarga normal puede dejar la app atorada en la vista previa
+  if (isIOS && !iosTab) {
+    try { const file = new File([blob], filename, { type: mime }); if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; } }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
   const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
 }
 const fileStamp = () => ymd(today());
@@ -2009,7 +2023,7 @@ function pwForm(v = {}) {
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
 const APP_VERSION = '1.21.0';
-const NOVEDADES = ['Los avisos de pagos y tareas ahora llegan a las 9 de la mañana aunque la app esté cerrada: actívalos o pruébalos en Configuración > Avisos', 'Las pantallas de activación y de inicio de sesión estrenan fondo y muestran el ícono de PixelWallet', 'El menú de abajo se queda fijo y las pantallas se ajustan al ancho de tu celular, sin moverse de lado', 'La app ahora se llama PixelWallet y estrena ícono. Tus datos y tu código de activación siguen igual', 'El registro rápido y el dictado reconocen si es pago de tarjeta, mensualidad o compromiso, y si compraste de contado, a meses sin intereses o a plazos fijos', '¿Con qué pago hoy?: en Inicio y Tarjetas ves qué tarjeta te da más días para pagar sin intereses', 'Registro rápido: en el botón + escribe o dicta “250 gasolina BBVA” y se llenan monto, categoría y tarjeta', 'Importar estado de cuenta (PDF, Excel o CSV) en Movimientos: te dice qué te faltó anotar', 'Me deben: anota préstamos y gastos divididos con sus abonos, sin que cuenten como gasto tuyo', 'Resumen del mes en una frase, comparado con los mismos días del mes anterior', 'Respaldo automático en la nube: actívalo en Configuración > Respaldos y cada cambio se guarda solo, cifrado con tu contraseña', 'Corrección importante: con contraseña activada, los datos y fotos grandes no se guardaban', 'En Mosaicos, cada tarjeta de crédito se ve como una tarjeta de verdad: banco, chip, últimos 4 dígitos, cuánto debes y cuándo pagar', 'Nuevo: elige el diseño de pantallas en Configuración > Apariencia: Mosaicos, Pestañas o Plegable, para casi no tener que hacer scroll', 'Inicio, Tarjetas, Reportes, Compromisos y Más se reorganizaron para caber en una sola vista', 'Movimientos agrupados por día', 'Letra Inter más grande (17 px) y la ayuda de cada pantalla en el botón ?', 'Nuevo nombre: PixelWallet, con ícono de cartera y pantalla de activación tipo ticket', 'Mensualidades que ya traías: separa de la deuda inicial de tu tarjeta las compras a meses que ya venías pagando', 'Pago de mensualidades: liga el pago a la compra a meses de tu tarjeta bancaria o departamental, con botón Pagar mensualidad', 'Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const NOVEDADES = ['Los avisos de pagos y tareas ahora llegan a las 9 de la mañana aunque la app esté cerrada: actívalos o pruébalos en Configuración > Avisos', 'Mejoras para iPhone: activar desde el ícono de inicio es más fácil, los colores se ven bien en iOS anterior y el registro rápido ya no falla', 'Las pantallas de activación y de inicio de sesión estrenan fondo y muestran el ícono de PixelWallet', 'El menú de abajo se queda fijo y las pantallas se ajustan al ancho de tu celular, sin moverse de lado', 'La app ahora se llama PixelWallet y estrena ícono. Tus datos y tu código de activación siguen igual', 'El registro rápido y el dictado reconocen si es pago de tarjeta, mensualidad o compromiso, y si compraste de contado, a meses sin intereses o a plazos fijos', '¿Con qué pago hoy?: en Inicio y Tarjetas ves qué tarjeta te da más días para pagar sin intereses', 'Registro rápido: en el botón + escribe o dicta “250 gasolina BBVA” y se llenan monto, categoría y tarjeta', 'Importar estado de cuenta (PDF, Excel o CSV) en Movimientos: te dice qué te faltó anotar', 'Me deben: anota préstamos y gastos divididos con sus abonos, sin que cuenten como gasto tuyo', 'Resumen del mes en una frase, comparado con los mismos días del mes anterior', 'Respaldo automático en la nube: actívalo en Configuración > Respaldos y cada cambio se guarda solo, cifrado con tu contraseña', 'Corrección importante: con contraseña activada, los datos y fotos grandes no se guardaban', 'En Mosaicos, cada tarjeta de crédito se ve como una tarjeta de verdad: banco, chip, últimos 4 dígitos, cuánto debes y cuándo pagar', 'Nuevo: elige el diseño de pantallas en Configuración > Apariencia: Mosaicos, Pestañas o Plegable, para casi no tener que hacer scroll', 'Inicio, Tarjetas, Reportes, Compromisos y Más se reorganizaron para caber en una sola vista', 'Movimientos agrupados por día', 'Letra Inter más grande (17 px) y la ayuda de cada pantalla en el botón ?', 'Nuevo nombre: PixelWallet, con ícono de cartera y pantalla de activación tipo ticket', 'Mensualidades que ya traías: separa de la deuda inicial de tu tarjeta las compras a meses que ya venías pagando', 'Pago de mensualidades: liga el pago a la compra a meses de tu tarjeta bancaria o departamental, con botón Pagar mensualidad', 'Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
@@ -2127,8 +2141,14 @@ const ACT_PUB = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEnRzUsQtUcl4mhzz1MUsuczDqhgY
 const LSA = 'cg-activacion-v1';
 const b64u = s => unb64(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
 async function verifyActivation(code) {
+  // Acepta el código solo, el enlace o el mensaje completo de WhatsApp, aunque venga partido en renglones
+  const t = String(code || '').replace(/[\u200b-\u200f\u2060\ufeff]/g, '').replace(/^[\s\S]*[#?&]activar=/, '').trim();
+  const m = /[\w-]{20,}\.[\w-]{40,}/.exec(t);
+  for (const c of new Set([t.replace(/\s/g, ''), m ? m[0] : ''])) { const a = await verifyCode(c); if (a) return a; }
+  return null;
+}
+async function verifyCode(code) {
   try {
-    code = String(code || '').trim().replace(/^.*#activar=/, '').replace(/\s/g, '');
     const [p, sg] = code.split('.'); if (!p || !sg) return null;
     const key = await crypto.subtle.importKey('spki', unb64(ACT_PUB), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
     const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, b64u(sg), te.encode(p));
@@ -2139,11 +2159,16 @@ async function verifyActivation(code) {
     return { code, ...info };
   } catch (e) { return null; }
 }
+// En Safari del iPhone deja el código en la dirección: "Agregar a inicio" la copia y así el ícono ya abre activado
+function keepCode(code) { if (iosTab && code) try { history.replaceState(null, '', location.pathname + '?activar=' + code + location.hash); } catch (e) {} }
 async function activationGate() {
   if (inFrame || !cryptoOK) return true;
   const h = decodeURIComponent(location.hash || '');
-  if (h.startsWith('#activar=')) { const a = await verifyActivation(h); history.replaceState(null, '', location.pathname + '#inicio'); if (a) { try { localStorage.setItem(LSA, JSON.stringify(a)); } catch (e) {} return true; } }
-  try { const a = JSON.parse(localStorage.getItem(LSA) || 'null'); if (a && await verifyActivation(a.code)) return true; } catch (e) {}
+  if (h.startsWith('#activar=')) { const a = await verifyActivation(h); history.replaceState(null, '', location.pathname + '#inicio'); if (a) { try { localStorage.setItem(LSA, JSON.stringify(a)); } catch (e) {} keepCode(a.code); return true; } }
+  try { const a = JSON.parse(localStorage.getItem(LSA) || 'null'); if (a && await verifyActivation(a.code)) { keepCode(a.code); return true; } } catch (e) {}
+  // iPhone: el ícono de inicio abre con el código en la dirección y se activa solo la primera vez
+  const q = new URLSearchParams(location.search).get('activar');
+  if (q) { const a = await verifyActivation(q); if (a) { try { localStorage.setItem(LSA, JSON.stringify(a)); } catch (e) {} return true; } }
   document.body.classList.add('locked');
   const el = document.createElement('div'); el.id = 'lock'; document.body.appendChild(el);
   el.classList.add('act');
@@ -2158,8 +2183,9 @@ async function activationGate() {
    </div><div class="tkzig" aria-hidden="true"></div>
    <form id="actf" class="tkf"><label for="actcode">Código de activación</label><textarea id="actcode" name="code" rows="3" placeholder="Pega aquí tu código o enlace" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea>
    <p class="lockerr" id="acterr" role="alert"></p><button class="tkbtn" type="submit">Activar licencia</button></form>
-   <p class="tkfoot">¿No tienes código? Pídelo a PixelLab.</p></div>`;
+   ${isIOS && !iosTab ? '<p class="tkfoot">¿Ya la activaste en Safari? Pega aquí el mismo código: el iPhone guarda el ícono por separado.</p>' : ''}<p class="tkfoot">¿No tienes código? Pídelo a PixelLab.</p></div>`;
   const done = (a, res) => {
+    keepCode(a.code);
     try { localStorage.setItem(LSA, JSON.stringify(a)); } catch (x) {}
     $('#acterr', el).textContent = ''; const st = $('#tkst', el); st.textContent = 'Activada'; st.className = 'tkon';
     if (a.n) { const r = $('#tkname', el); r.hidden = false; $('b', r).textContent = a.n; }
@@ -2289,7 +2315,8 @@ function parseQuick(raw) {
   const eat = re => { const m = re.exec(n); if (m) cut(m.index, m[0].length); return m; };
   let m;
   // "a doce meses", "plazos de seiscientos cincuenta": a números, solo junto a meses, plazos o pagos
-  for (const re of [new RegExp('\\b' + RXNW + '(?: (?:y )?' + RXNW + ')*(?= (?:msi|meses|plazos|pagos|mensualidades|(?:pesos )?(?:al mes|por mes|mensuales|cada mes))\\b)'), new RegExp('(?<=\\b(?:msi|meses|plazos|pagos|mensualidades|fijos|fijas|intereses) de )' + RXNW + '(?: (?:y )?' + RXNW + ')*\\b')]) if ((m = re.exec(n))) { const v = String(wordNum(m[0])), i = m.index, e = i + m[0].length; src = src.slice(0, i) + v + src.slice(e); n = n.slice(0, i) + v + n.slice(e); }
+  for (const re of [new RegExp('\\b' + RXNW + '(?: (?:y )?' + RXNW + ')*(?= (?:msi|meses|plazos|pagos|mensualidades|(?:pesos )?(?:al mes|por mes|mensuales|cada mes))\\b)'), new RegExp('(\\b(?:msi|meses|plazos|pagos|mensualidades|fijos|fijas|intereses) de )' + RXNW + '(?: (?:y )?' + RXNW + ')*\\b')]) if ((m = re.exec(n))) { const pre = (m[1] || '').length, v = String(wordNum(m[0].slice(pre))), i = m.index + pre, e = m.index + m[0].length; src = src.slice(0, i) + v + src.slice(e); n = n.slice(0, i) + v + n.slice(e); }
+  // (sin "lookbehind" en las expresiones: iOS anterior a 16.4 no lo entiende y el registro rápido fallaba)
   // alguien te pagó lo que te debía
   if (/\bme (?:pago|abono|deposito)\b/.test(n)) { out.type = 'ingreso'; const l = loanOpen().filter(x => words(x.who).some(w => w.length > 2 && words(n).includes(w))).sort((a, b) => a.date.localeCompare(b.date))[0]; if (l) out.cobro = l; eat(/\bme (?:pago|abono|deposito)\b/); }
   // préstamo a otra persona
@@ -2832,6 +2859,7 @@ document.addEventListener('click', e => {
     case 'acc': { UIT[el.dataset.k] = UIT[el.dataset.k] === v ? '' : v; try { localStorage.setItem('cg-tabs', JSON.stringify(UIT)); } catch (e) { } render(); const b = $(`#main .acch[data-v="${CSS.escape(v)}"]`); if (b && b.getBoundingClientRect().top < 60) b.scrollIntoView({ block: 'start' }); return; }
     case 'help': { const h = $('#main .help'); if (h) { h.hidden = !h.hidden; el.setAttribute('aria-expanded', String(!h.hidden)); } return; }
     case 'tab': { UIT[el.dataset.k] = v; try { localStorage.setItem('cg-tabs', JSON.stringify(UIT)); } catch (e) { } render(); const tb = $('#main .tabbar'); if (tb && tb.getBoundingClientRect().top < 0) tb.scrollIntoView({ block: 'start' }); return; }
+    case 'ios-tip': { try { localStorage.setItem('cg-ios-tip', '1'); } catch (e) {} const b = $('#iostip'); if (b) b.remove(); return; }
     case 'hideguide': S.settings.hideGuide = true; saveSettings(); return toast('Puedes volver a verla en Configuración');
     case 'banks': return banksForm();
     case 'demo': closeModal(); return loadDemo();
@@ -2868,14 +2896,19 @@ $('#lockb').onclick = () => lockNow();
 window.addEventListener('hashchange', route);
 
 /* ---------- PWA (solo fuera de Claude) ---------- */
+// En iPhone el manifest no lleva start_url: el ícono abre la dirección actual, que trae el código de activación
+function linkPWA() {
+  if (inFrame) return;
+  const l = document.createElement('link'); l.rel = 'manifest'; l.href = isIOS ? 'manifest-ios.webmanifest' : 'manifest.webmanifest'; document.head.appendChild(l);
+  const ap = document.createElement('link'); ap.rel = 'apple-touch-icon'; ap.href = 'icons/icon-180.png'; document.head.appendChild(ap);
+}
 function setupPWA() {
   try {
-    const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; document.head.appendChild(l);
-    const ap = document.createElement('link'); ap.rel = 'apple-touch-icon'; ap.href = 'icons/icon-180.png'; document.head.appendChild(ap);
     setupUpdates();
     setInterval(() => notifyDue(), 30 * 60000);
   } catch (e) {}
 }
 
+linkPWA();
 activationGate().then(ok => { if (ok) initStore(); });
 }

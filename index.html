@@ -269,7 +269,7 @@ td.r,th.r{text-align:right}
 .tkt{display:block;max-width:100%;max-height:260px;border-radius:10px;border:1px solid var(--line);margin-top:8px;cursor:zoom-in}
 .tblw{overflow-x:auto;margin:0 -4px}.tbl{width:100%;border-collapse:collapse;font-size:15px}.tbl th,.tbl td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}.tbl th:first-child,.tbl td:first-child{text-align:left}.tbl td:first-child{text-transform:capitalize}.tbl th{font-size:15px;color:var(--mute);font-weight:700}
 #qfab{position:fixed;right:16px;bottom:calc(78px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:50%;border:0;background:var(--acc);color:#fff;font-size:32px;line-height:1;box-shadow:0 8px 20px rgba(0,0,0,.28);z-index:31;cursor:pointer;display:grid;place-items:center}
-@media(min-width:900px){#qfab{display:none}}@media(max-width:899px){#qadd{display:none}}@media(max-width:899px){#main::after{content:"";display:block;height:64px}}body.locked #qfab,body:has(.ov) #qfab,body:has(.g .fab) #qfab{display:none}
+@media(min-width:900px){#qfab{display:none}}@media(max-width:899px){#qadd{display:none}}@media(max-width:899px){#main::after{content:"";display:block;height:64px}}body.locked #qfab{display:none}body:has(.ov) #qfab,body:has(.g .fab) #qfab{display:none}
 .psum{border-radius:12px;padding:10px 12px;display:grid;gap:6px;font-size:15px;border:1px solid var(--line)}.psum.i{background:color-mix(in srgb,var(--ok) 8%,var(--panel))}.psum.w{background:color-mix(in srgb,var(--warn) 12%,var(--panel));border-color:color-mix(in srgb,var(--warn) 35%,transparent)}.psum>div{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.psum span{color:var(--mute)}.psum strong{text-align:right;font-variant-numeric:tabular-nums}
 .banner.w{background:color-mix(in srgb,var(--warn) 12%,var(--panel));border-color:color-mix(in srgb,var(--warn) 35%,transparent)}
 .banner b{display:block}
@@ -381,6 +381,19 @@ nav.tabs{grid-template-columns:1fr 1.25fr 1fr 1.1fr .8fr}
 .chip{flex:none;max-width:100%}
 @media(max-width:600px){.btn{white-space:normal;line-height:1.2;text-align:center}.seg button{font-size:min(1em,18px)}}
 @media(max-width:600px){.tbl.stack td:first-child{padding-inline-start:0;font-weight:800;font-size:17px}.tbl.stack td:first-child::before{display:none}.tbl.stack td.nil{display:none}.tbl.stack td::before{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+/* iPhone con iOS anterior a 17.5: no conoce light-dark() y sin esto fondos, letras y ventanas quedan transparentes */
+@supports not (color:light-dark(red,blue)){
+:root{--bg:#f6f6ee;--panel:#ffffff;--panel2:#f0f2ea;--ink:#13242e;--mute:#5b6a72;--line:#dfe3da;--ok:#11795a;--warn:#a8551b;--bad:#c0182f;--band:var(--pri)}
+@media(prefers-color-scheme:dark){:root:not([data-modo=claro]){--bg:#0d1c24;--panel:#132a35;--panel2:#183340;--ink:#e9f1f3;--mute:#9db1ba;--line:#25424f;--ok:#4fd1a5;--warn:#f0a25a;--bad:#ff7285;--band:#12202a}}
+:root[data-modo=oscuro]{--bg:#0d1c24;--panel:#132a35;--panel2:#183340;--ink:#e9f1f3;--mute:#9db1ba;--line:#25424f;--ok:#4fd1a5;--warn:#f0a25a;--bad:#ff7285;--band:#12202a}
+}
+/* iOS anterior a 16.2: tampoco conoce color-mix() */
+@supports not (color:color-mix(in srgb,red,blue)){
+.btn:not(.p):not(.on),.btn.d:not(.p),.tabbar button:not(.on),.help,.banner,.banner.i,.banner.w,.psum.i,.psum.w,.qk,.opt button.on{background:var(--panel)}
+.btn:not(.p):not(.on),.btn.d:not(.p),.tabbar button:not(.on),.help,.banner,.banner.i,.banner.w,.psum.w{border-color:var(--mute)}
+.chip.bad,.chip.warn,.chip.ok,.chip.acc,.tabbar .cnt,.g .cell.sel{background:var(--panel2)}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc)}
+}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
