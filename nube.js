@@ -185,6 +185,17 @@ window.crearNube = ctx => {
       if (!connected()) return;
       try { const s = await getSes(); await setSes({ t: s.t, pend: { ...s.pend, ...(pass ? { ap: await passKey(st.user, pass) } : {}), ar: await rawKey(raw), wr: VA.sec.wr } }); changed(); } catch (e) {}
     },
+    linked: connected,
+    // Al reiniciar los datos: sube lo último y sigue con una sesión nueva, para que las copias siguientes
+    // no reemplacen la de hoy. Sin conexión se queda con la sesión que tenía.
+    async renew(pass) {
+      if (!ready()) return;
+      const max = (p, ms) => Promise.race([p.catch(() => {}), new Promise(r => setTimeout(r, ms))]);
+      if (busy) await max(busy, 8000);
+      if (await max(sync(), 8000) !== true) return;
+      const s = await getSes().catch(() => null), j = s && await max(passKey(st.user, pass).then(clave => api('entrar', { usuario: st.user, clave })), 8000);
+      if (j && ready()) { await setSes({ ...s, t: j.token }); max(api('salir', {}, s.t), 4000); }
+    },
     // Al quitar la contraseña, la sesión deja de depender de la llave que se va a borrar
     async beforeSecOff() { if (st.ses && st.ses.e) { try { save({ ses: { p: await getSes() }, hash: '' }); } catch (e) {} } }
   };
