@@ -8,7 +8,8 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const parse = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, (m || 1) - 1, d || 1); };
-const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+let simDay = null; // solo mientras se calculan los avisos de un día futuro (dayMessage)
+const today = () => { const d = simDay ? new Date(simDay) : new Date(); d.setHours(0, 0, 0, 0); return d; };
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const dim = (y, m) => new Date(y, m + 1, 0).getDate();
 const dayIn = (y, m, day) => new Date(y, m, Math.min(day, dim(y, m)));
@@ -137,11 +138,15 @@ let db = null, dbPath = null, dl = null;
 const nube = window.crearNube ? window.crearNube({ S, VA, $, esc, enc, dec, te, td, rnd, today, ymd, fdate, inFrame, cryptoOK, toast, modal, ask, closeModal: () => closeModal(), backupBody, restoreFile, openBackup, useBackup, saveLocal, unwrapRaw, normCode, bindPw, pwField: (...a) => pwField(...a), license: () => { try { return JSON.parse(localStorage.getItem(LSA) || 'null').code; } catch (e) { return ''; } },
   refresh: () => { renderBell(); if (view === 'ajustes' && !$('#modal').innerHTML) render(); } })
   : { card: () => '', act() {}, changed() {}, start() {}, async newPass() {}, async beforeSecOff() {}, working: () => false, problem: () => '' };
+// avisos con la app cerrada (avisos.js); si el archivo no está, solo avisa al abrir la app
+const avisos = window.crearAvisos ? window.crearAvisos({ S, te, isLocked, today, addDays, inFrame, message: d => dayMessage(d), license: () => { try { return JSON.parse(localStorage.getItem(LSA) || 'null').code; } catch (e) { return ''; } },
+  refresh: () => { if (view === 'ajustes' && !$('#modal').innerHTML) render(); } })
+  : { can: false, sync: async () => false, changed() {}, enabled: () => false, working: () => false, status: () => '', test: async () => false };
 const PUBK = ['theme', 'customAcc', 'mode', 'font', 'size', 'name'];
 const pubItem = () => ({ ...Object.fromEntries(PUBK.map(k => [k, S.settings[k]])), sec: VA.sec });
 let lsT;
 function saveLocal() {
-  nube.changed();
+  nube.changed(); avisos.changed();
   try { localStorage.setItem(LSP, JSON.stringify(pubItem())); } catch (e) {}
   if (!VA.sec) { try { localStorage.setItem(LS, JSON.stringify(S)); localStorage.removeItem(LSV); } catch (e) {} return; }
   if (!VA.key) return;
@@ -217,7 +222,7 @@ async function initStore() {
   const hadLocal = loadLocal();
   applyTheme(); route();
   if (VA.sec) { showLock(); sessResume(); }
-  if (!inFrame) { setupPWA(); if (!VA.sec) { runAuto(); autoSnapshot(); nube.start(); } return; }
+  if (!inFrame) { setupPWA(); if (!VA.sec) { runAuto(); autoSnapshot(); nube.start(); avisos.changed(); } return; }
   try {
     const [d, u, dw] = await Promise.all([claude.use('db'), claude.use('user'), claude.use('downloads')]);
     dl = dw;
@@ -963,7 +968,7 @@ V.ajustes = () => {
    <div class="setrow"><div><b>Avisarme con anticipación</b><span class="small mute">Los avisos aparecen en Inicio y en el calendario de tu celular si los exportas.</span></div><div class="seg">${[1, 3, 5, 7, 10, 15].map(v => `<button class="${(st.alertDays || []).includes(v) ? 'on' : ''}" data-act="alertday" data-v="${v}">${v} d</button>`).join('')}</div></div>
    <div class="setrow"><div><b>Recordatorios en el calendario del celular</b><span class="small mute">Descarga un archivo .ics con todas tus fechas de pago y alarmas; ábrelo en Google Calendar o en Calendario de iPhone y te llegarán notificaciones.</span></div><button class="btn" data-act="ics">Exportar recordatorios</button></div>
    <div class="setrow"><div><b>Campana de avisos</b><span class="small mute">Muestra arriba una campana con el número de pagos y tareas próximas.</span></div><div class="seg">${[[true, 'Activa'], [false, 'Oculta']].map(([v, n]) => `<button class="${(st.bell !== false) === v ? 'on' : ''}" data-act="set" data-k="bell" data-v="${v}">${n}</button>`).join('')}</div></div>
-   <div class="setrow"><div><b>Notificaciones en el celular</b><span class="small mute">${inFrame ? 'Disponibles en la versión instalada en tu celular (erick-cruz-campos.github.io/mis-gastos).' : 'Te avisa de pagos y tareas próximas cuando abres la app y mientras está abierta o en segundo plano. En iPhone necesitas tenerla instalada en tu pantalla de inicio (iOS 16.4 o más nuevo). Con la seguridad activada no muestra montos.'}</span></div>${inFrame || !('Notification' in window) ? '' : `<div class="btns"><button class="btn ${st.notif ? '' : 'p'}" data-act="notif">${st.notif ? 'Desactivar' : 'Activar'}</button>${st.notif ? '<button class="btn" data-act="notif-test">Probar</button>' : ''}</div>`}</div>
+   <div class="setrow"><div><b>Notificaciones en el celular</b><span class="small mute">${inFrame ? 'Disponibles en la versión instalada en tu celular (erick-cruz-campos.github.io/mis-gastos).' : '' + notifTxt() + ' En iPhone necesitas tenerla instalada en tu pantalla de inicio (iOS 16.4 o más nuevo). Con la seguridad activada no muestra montos.'}</span></div>${inFrame || !('Notification' in window) ? '' : `<div class="btns"><button class="btn ${notifOn() ? '' : 'p'}" data-act="notif">${notifOn() ? 'Desactivar' : 'Activar'}</button>${notifOn() ? '<button class="btn" data-act="notif-test">Probar</button>' : ''}</div>`}</div>
   </div>`,
     catalogos: () => `<div class="card sect"><h3>Catálogos</h3>
    <p class="help">Listas que usa la app en los formularios. Puedes agregar, cambiar el nombre o quitar cualquier elemento.</p>
@@ -1690,7 +1695,7 @@ async function loadUnlocked() {
   if (j) applyData(j);
   document.body.classList.remove('locked'); const el = $('#lock'); if (el) el.remove();
   view = 'inicio'; VUNLOCK = 0; if (location.hash && location.hash !== '#inicio') history.replaceState(null, '', '#inicio');
-  applyTheme(); render(); bump(); sessSave(true); flush(); window.scrollTo(0, 0); runAuto(); notifyDue(); autoSnapshot(); nube.start();
+  applyTheme(); render(); bump(); sessSave(true); flush(); window.scrollTo(0, 0); runAuto(); notifyDue(); autoSnapshot(); nube.start(); avisos.changed();
 }
 async function lockNow() {
   if (!VA.sec || !VA.key) return;
@@ -2017,8 +2022,8 @@ function pwForm(v = {}) {
 }
 
 /* ---------- campana, notificaciones y actualizaciones ---------- */
-const APP_VERSION = '1.19.3';
-const NOVEDADES = ['Mejoras para iPhone: activar desde el ícono de inicio es más fácil, los colores se ven bien en iOS anterior y el registro rápido ya no falla', 'Las pantallas de activación y de inicio de sesión estrenan fondo y muestran el ícono de PixelWallet', 'El menú de abajo se queda fijo y las pantallas se ajustan al ancho de tu celular, sin moverse de lado', 'La app ahora se llama PixelWallet y estrena ícono. Tus datos y tu código de activación siguen igual', 'El registro rápido y el dictado reconocen si es pago de tarjeta, mensualidad o compromiso, y si compraste de contado, a meses sin intereses o a plazos fijos', '¿Con qué pago hoy?: en Inicio y Tarjetas ves qué tarjeta te da más días para pagar sin intereses', 'Registro rápido: en el botón + escribe o dicta “250 gasolina BBVA” y se llenan monto, categoría y tarjeta', 'Importar estado de cuenta (PDF, Excel o CSV) en Movimientos: te dice qué te faltó anotar', 'Me deben: anota préstamos y gastos divididos con sus abonos, sin que cuenten como gasto tuyo', 'Resumen del mes en una frase, comparado con los mismos días del mes anterior', 'Respaldo automático en la nube: actívalo en Configuración > Respaldos y cada cambio se guarda solo, cifrado con tu contraseña', 'Corrección importante: con contraseña activada, los datos y fotos grandes no se guardaban', 'En Mosaicos, cada tarjeta de crédito se ve como una tarjeta de verdad: banco, chip, últimos 4 dígitos, cuánto debes y cuándo pagar', 'Nuevo: elige el diseño de pantallas en Configuración > Apariencia: Mosaicos, Pestañas o Plegable, para casi no tener que hacer scroll', 'Inicio, Tarjetas, Reportes, Compromisos y Más se reorganizaron para caber en una sola vista', 'Movimientos agrupados por día', 'Letra Inter más grande (17 px) y la ayuda de cada pantalla en el botón ?', 'Nuevo nombre: PixelWallet, con ícono de cartera y pantalla de activación tipo ticket', 'Mensualidades que ya traías: separa de la deuda inicial de tu tarjeta las compras a meses que ya venías pagando', 'Pago de mensualidades: liga el pago a la compra a meses de tu tarjeta bancaria o departamental, con botón Pagar mensualidad', 'Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
+const APP_VERSION = '1.21.0';
+const NOVEDADES = ['Los avisos de pagos y tareas ahora llegan a las 9 de la mañana aunque la app esté cerrada: actívalos o pruébalos en Configuración > Avisos', 'Mejoras para iPhone: activar desde el ícono de inicio es más fácil, los colores se ven bien en iOS anterior y el registro rápido ya no falla', 'Las pantallas de activación y de inicio de sesión estrenan fondo y muestran el ícono de PixelWallet', 'El menú de abajo se queda fijo y las pantallas se ajustan al ancho de tu celular, sin moverse de lado', 'La app ahora se llama PixelWallet y estrena ícono. Tus datos y tu código de activación siguen igual', 'El registro rápido y el dictado reconocen si es pago de tarjeta, mensualidad o compromiso, y si compraste de contado, a meses sin intereses o a plazos fijos', '¿Con qué pago hoy?: en Inicio y Tarjetas ves qué tarjeta te da más días para pagar sin intereses', 'Registro rápido: en el botón + escribe o dicta “250 gasolina BBVA” y se llenan monto, categoría y tarjeta', 'Importar estado de cuenta (PDF, Excel o CSV) en Movimientos: te dice qué te faltó anotar', 'Me deben: anota préstamos y gastos divididos con sus abonos, sin que cuenten como gasto tuyo', 'Resumen del mes en una frase, comparado con los mismos días del mes anterior', 'Respaldo automático en la nube: actívalo en Configuración > Respaldos y cada cambio se guarda solo, cifrado con tu contraseña', 'Corrección importante: con contraseña activada, los datos y fotos grandes no se guardaban', 'En Mosaicos, cada tarjeta de crédito se ve como una tarjeta de verdad: banco, chip, últimos 4 dígitos, cuánto debes y cuándo pagar', 'Nuevo: elige el diseño de pantallas en Configuración > Apariencia: Mosaicos, Pestañas o Plegable, para casi no tener que hacer scroll', 'Inicio, Tarjetas, Reportes, Compromisos y Más se reorganizaron para caber en una sola vista', 'Movimientos agrupados por día', 'Letra Inter más grande (17 px) y la ayuda de cada pantalla en el botón ?', 'Nuevo nombre: PixelWallet, con ícono de cartera y pantalla de activación tipo ticket', 'Mensualidades que ya traías: separa de la deuda inicial de tu tarjeta las compras a meses que ya venías pagando', 'Pago de mensualidades: liga el pago a la compra a meses de tu tarjeta bancaria o departamental, con botón Pagar mensualidad', 'Mensualidades por venir siempre visible: pestaña general y en cada tarjeta, aunque todavía no tengas compras a meses', 'Retiro de efectivo: saca dinero de tu cuenta o débito a tu efectivo, con la comisión del cajero si te cobraron', 'Pestañas en Cuentas (efectivo, cuentas, débito, crédito), Tarjetas, Compromisos y Configuración para no tener listas largas', 'Catálogos editables: bancos, tipos de tarjeta, redes, categorías de gasto y de ingreso', 'Nuevo tipo de cuenta: cuenta bancaria o de ahorro sin tarjeta', 'Al tocar un aviso te lleva directo a esa tarjeta, pago o tarea', 'Textos y botones mejor alineados: foto del ticket, opciones de pago en dos columnas y tablas', 'Lo que seleccionas se ve resaltado con tu color y los botones se distinguen del fondo', 'En el celular queda solo el botón flotante + para registrar', 'Botón flotante + y “Repetir” para registrar un gasto en segundos', 'Aviso cuando un presupuesto llega al 80%', 'Flujo del mes en Inicio: cuánto te queda libre', 'Ingresos fijos (sueldo) y pagos mensuales que se registran solos', 'Foto del ticket en cada gasto', 'Mensualidades por venir en cada tarjeta', 'Metas de ahorro', 'Copias automáticas diarias y respaldo a Google Drive, Gmail o WhatsApp', 'Compras con tarjeta: contado, meses sin intereses o plazos fijos, con la diferencia que pagas de intereses', 'Ya no se cierra tu sesión al actualizar o recargar (respeta el bloqueo automático)', 'Tarjetas más simples: solo pides día de corte y día límite de pago; lo demás es opcional', 'Los códigos de activación de tus otras apps no sirven aquí', 'Código de activación: solo personas autorizadas pueden usar la app', 'Campana de avisos en pantalla', 'Notificaciones en el celular', 'Aviso de nueva versión con respaldo automático de tus datos'];
 let swReg = null, updReady = false;
 function bellHTML() {
   const al = alerts(), n = al.filter(a => a.sev !== 'info').length;
@@ -2038,16 +2043,37 @@ function openBell() {
     $$('.bellist a', dlg).forEach(a => a.addEventListener('click', closeModal));
   });
 }
-// Notificación en el teléfono. Con seguridad activada no muestra montos ni nombres (se ve en pantalla bloqueada).
+// Texto del aviso. Con seguridad activada no muestra montos ni nombres (se ve en pantalla bloqueada).
+const dueBody = due => VA.sec || S.settings.hideAmounts ? (due.length === 1 ? 'Tienes 1 pago o tarea próxima. Abre la app para verla.' : 'Tienes ' + due.length + ' pagos o tareas próximas. Abre la app para verlas.') : due.slice(0, 4).map(a => a.title + ' • ' + whenTxt(a.date)).join('\n');
+const dueUrl = due => './' + (due.length === 1 ? due[0].href : '#inicio');
+// Aviso que toca un día dado: los días de anticipación elegidos, el mismo día y, si se venció, 3 días seguidos y luego cada semana
+function dayMessage(day) {
+  simDay = day;
+  try {
+    const ant = (S.settings.alertDays || []).map(Number);
+    const due = alerts().filter(a => {
+      if ((a.card && a.sev === 'info') || /^#(ajustes|presupuestos)/.test(a.href)) return false; // cortes, presupuestos y respaldo solo se ven en la app
+      const n = diffDays(a.date, day);
+      if (n < 0) { const b = a.bill && S.bills.find(x => x.id === a.bill); return !(b && b.auto) && (n >= -3 || n % 7 === 0); }
+      if (n === 0) return true;
+      const e = a.ev && S.events.find(x => x.id === a.ev);
+      return e ? n === 1 || n === Number(e.remind) : ant.includes(n);
+    });
+    return due.length ? { t: 'PixelWallet: avisos', b: dueBody(due), u: dueUrl(due) } : null;
+  } finally { simDay = null; }
+}
+const notifOn = () => !!S.settings.notif && 'Notification' in window && Notification.permission === 'granted';
+const notifTxt = () => notifOn() && avisos.can ? avisos.status() || 'Activadas. Te llegan a las 9:00 de la mañana aunque la app esté cerrada, los días de anticipación que elegiste, el mismo día y si se vence un pago.' : avisos.can ? 'Te avisa de pagos y tareas a las 9:00 de la mañana, aunque la app esté cerrada.' : 'Te avisa de pagos y tareas próximas cuando abres la app y mientras está abierta.';
+// Aviso al abrir la app; si el servidor ya los manda con la app cerrada, no se repite aquí.
 async function notifyDue(force) {
-  if (inFrame || !S.settings.notif || !('Notification' in window) || Notification.permission !== 'granted' || isLocked()) return;
+  if (inFrame || !S.settings.notif || !('Notification' in window) || Notification.permission !== 'granted' || isLocked() || (!force && avisos.working())) return;
   const k = 'cg-notif-' + ymd(today());
   if (!force && localStorage.getItem(k)) return;
   const due = alerts().filter(a => a.sev === 'bad' || a.sev === 'warn');
   if (!due.length) return;
-  const body = VA.sec || S.settings.hideAmounts ? (due.length === 1 ? 'Tienes 1 pago o tarea próxima. Abre la app para verla.' : 'Tienes ' + due.length + ' pagos o tareas próximas. Abre la app para verlas.') : due.slice(0, 4).map(a => a.title + ' • ' + whenTxt(a.date)).join('\n');
+  const body = dueBody(due);
   try {
-    const opts = { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'mis-gastos-avisos', data: { url: './' + (due.length === 1 ? due[0].href : '#inicio') } };
+    const opts = { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'mis-gastos-avisos', data: { url: dueUrl(due) } };
     if (swReg && swReg.showNotification) await swReg.showNotification('PixelWallet: avisos', opts); else new Notification('PixelWallet: avisos', opts);
     localStorage.setItem(k, '1');
   } catch (e) {}
@@ -2850,14 +2876,14 @@ document.addEventListener('click', e => {
     case 'upd-later': { const u = $('#updbar'); if (u) u.remove(); return toast('Puedes actualizar desde la campana o Configuración'); }
     case 'check-upd': if (swReg) { swReg.update().then(() => { if (!swReg.waiting) toast('Ya tienes la versión más reciente'); }).catch(() => toast('Sin conexión')); } else toast(inFrame ? 'Aquí la app se actualiza sola' : 'Sin conexión'); return;
     case 'prev-restore': return restorePrev();
-    case 'notif-test': return notifyDue(true).then(() => toast('Si no ves la notificación, revisa los permisos del navegador'));
+    case 'notif-test': toast('Preparando la prueba…'); return avisos.test().then(ok => ok ? toast('Cierra la app ahora: el aviso llega en unos 15 segundos') : notifyDue(true).then(() => toast(avisos.can ? 'No se pudo conectar con el servidor de avisos. Intenta de nuevo' : 'Si no ves la notificación, revisa los permisos del navegador')));
     case 'new-pw': return pwForm();
     case 'pw-edit': { const v = S.vault.find(x => x.id === id); return verifyThen('Editar ' + v.site, () => pwForm(v)); }
     case 'totp-on': return totpSetup();
     case 'totp-off': return verifyThen('Quitar código de autenticador', () => { S.settings.totp = ''; saveSettings(); toast('Código de autenticador desactivado'); });
     case 'pw-copy': { if (!vaultOpen()) return render(); const v = S.vault.find(x => x.id === id); return verifyThen('Copiar contraseña de ' + v.site, () => copySecret(v.pass || '', 'Contraseña')); }
     case 'pw-show': { if (!vaultOpen()) return render(); const v = S.vault.find(x => x.id === id); return verifyThen('Ver contraseña de ' + v.site, () => { const el2 = $('#pw-' + CSS.escape(id)); if (!el2) return; el2.textContent = v.pass || '(vacía)'; setTimeout(() => { if (el2.isConnected) el2.textContent = '••••••••••'; }, 15000); }); }
-    case 'notif': if (S.settings.notif) { S.settings.notif = false; saveSettings(); return toast('Notificaciones desactivadas'); } if ('Notification' in window) Notification.requestPermission().then(p => { S.settings.notif = p === 'granted'; saveSettings(); toast(p === 'granted' ? 'Notificaciones activadas' : 'El celular no dio permiso. Actívalo en los ajustes del navegador'); if (p === 'granted') notifyDue(true); }); return;
+    case 'notif': if (S.settings.notif && (!('Notification' in window) || Notification.permission === 'granted')) { S.settings.notif = false; saveSettings(); return toast('Notificaciones desactivadas'); } if ('Notification' in window) Notification.requestPermission().then(p => { S.settings.notif = p === 'granted'; saveSettings(); toast(p === 'granted' ? 'Notificaciones activadas' : 'El celular no dio permiso. Actívalo en los ajustes del navegador'); if (p === 'granted') notifyDue(true); }); return;
   }
 });
 document.addEventListener('input', e => { if (e.target.id === 'crkamt') { const l = $('#crklist', e.target.closest('.card,.dlg,.accb') || document); if (l) l.innerHTML = cardRankRows(Number(e.target.value) || 0); } });

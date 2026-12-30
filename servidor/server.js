@@ -1,4 +1,4 @@
-// Servidor de respaldos de PixelCartera. Sin dependencias. Solo guarda archivos ya cifrados por la app.
+// Servidor de respaldos y avisos de PixelWallet. Sin dependencias. Solo guarda lo que la app ya cifró.
 const http = require('http'), fs = require('fs'), path = require('path'), C = require('crypto');
 const DIR = process.env.DATOS || '/datos', ORIG = (process.env.ORIGENES || '').split(',').filter(Boolean);
 const PUB = C.createPublicKey({ key: Buffer.from(process.env.LLAVE_PUBLICA, 'base64'), format: 'der', type: 'spki' });
@@ -84,6 +84,55 @@ const R = {
   'POST /salir': q => { const { id, m, k } = auth(q); m.tok = m.tok.filter(x => x !== k); store(id, m); return { ok: true }; },
   'POST /borrar': q => { const { id } = auth(q); fs.rmSync(udir(id), { recursive: true }); return { ok: true }; }
 };
+
+// ---------- avisos (Web Push). El texto llega ya cifrado por el teléfono; aquí solo se guarda la hora y se entrega ----------
+const PD = DIR + '/p', VF = DIR + '/vapid.json', B64 = /^[\w-]{100,3000}$/, LATE = 432e5;
+fs.mkdirSync(PD, { recursive: true });
+if (!fs.existsSync(VF)) write(VF, JSON.stringify(C.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' })));
+const JWK = JSON.parse(fs.readFileSync(VF, 'utf8')), VK = C.createPrivateKey({ key: JWK, format: 'jwk' });
+const VPUB = Buffer.concat([Buffer.from([4]), Buffer.from(JWK.x, 'base64url'), Buffer.from(JWK.y, 'base64url')]).toString('base64url');
+const subs = new Map(), pf = id => path.join(PD, id + '.json');
+for (const f of fs.readdirSync(PD).filter(f => f.endsWith('.json'))) try { subs.set(f.slice(0, -5), JSON.parse(fs.readFileSync(path.join(PD, f), 'utf8'))); } catch (e) { console.error(f, e.message); }
+const keep = (id, s) => { subs.set(id, s); write(pf(id), JSON.stringify(s)); };
+const drop = id => { subs.delete(id); fs.rmSync(pf(id), { force: true }); };
+function pushHost(u) { // solo servicios de notificaciones conocidos
+  try { const x = new URL(u); return u.length < 1000 && x.protocol === 'https:' && !x.port && !x.username && /^(fcm\.googleapis\.com|web\.push\.apple\.com|.+\.push\.apple\.com|.+\.push\.services\.mozilla\.com|.+\.notify\.windows\.com)$/.test(x.hostname); } catch (e) { return false; }
+}
+R['GET /avisos/llave'] = () => ({ llave: VPUB });
+R['POST /avisos'] = (q, b, ip) => {
+  limit('a' + ip, 300);
+  if (!pushHost(b.ep)) throw err(400, 'destino');
+  const id = sha(b.ep), old = subs.get(id);
+  if (!b.prueba && Array.isArray(b.q) && !b.q.length && !b.codigo) { drop(id); return { ok: true }; } // apagar no pide código
+  const lic = license(b.codigo); if (!lic) throw err(403, 'licencia');
+  if (b.prueba) { if (!old) throw err(404, 'no existe'); limit('t' + id, 10); if (!B64.test(b.prueba)) throw err(400, 'datos'); keep(id, { ...old, t: [Date.now() + 12e3, b.prueba] }); return { ok: true }; }
+  if (!Array.isArray(b.q) || b.q.length > 70 || !b.q.every(x => Array.isArray(x) && x.length === 2 && Number.isFinite(x[0]) && B64.test(x[1]))) throw err(400, 'datos');
+  const mine = [...subs].filter(([k, s]) => s.lic === lic && k !== id).sort((x, y) => x[1].at - y[1].at);
+  while (mine.length >= 10) drop(mine.shift()[0]); // teléfonos viejos del mismo código
+  keep(id, { ep: b.ep, lic, at: Date.now(), q: b.q.sort((x, y) => x[0] - y[0]), t: old && old.t }); return { ok: true };
+};
+async function deliver(ep, body) {
+  const e = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const p = e({ typ: 'JWT', alg: 'ES256' }) + '.' + e({ aud: new URL(ep).origin, exp: Math.floor(Date.now() / 1e3) + 43200, sub: 'https://mipixlab.tech' });
+  const jwt = p + '.' + C.sign('sha256', Buffer.from(p), { key: VK, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+  const r = await fetch(ep, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15e3), body: Buffer.from(body, 'base64url'), headers: { Authorization: 'vapid t=' + jwt + ', k=' + VPUB, 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '43200', Urgency: 'high' } });
+  if (!r.ok) console.error('aviso', new URL(ep).hostname, r.status, (await r.text()).slice(0, 200)); else await r.arrayBuffer();
+  return r.status;
+}
+const sending = new Set(), wait = new Map();
+async function turn(id, s) {
+  const now = Date.now(), test = s.t && s.t[0] <= now, it = test ? s.t : s.q[0];
+  if (!it || it[0] > now || sending.has(id) || (!test && wait.get(id) > now)) return;
+  sending.add(id);
+  try {
+    let c = 0; if (now - it[0] < LATE) try { c = await deliver(s.ep, it[1]); } catch (e) { console.error('aviso', e.message); } else c = 1;
+    if (c === 404 || c === 410) { if (subs.has(id)) drop(id); return; } // el teléfono ya no existe
+    if (!test && (!c || c === 429 || c >= 500)) { wait.set(id, now + 3e5); return; } // se reintenta en 5 minutos
+    wait.delete(id); const n = subs.get(id); if (!n) return; // pudo reprogramarse mientras se enviaba
+    keep(id, test ? { ...n, t: n.t === it ? undefined : n.t } : { ...n, q: n.q.filter(x => x[0] !== it[0]) });
+  } finally { sending.delete(id); }
+}
+setInterval(() => { for (const [id, s] of subs) turn(id, s).catch(e => console.error(e)); }, 3e3).unref();
 
 const srv = http.createServer((q, r) => {
   const o = q.headers.origin, end = (s, j) => { r.writeHead(s, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin', ...(ORIG.includes(o) ? { 'Access-Control-Allow-Origin': o, 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Max-Age': '86400' } : {}) }); r.end(s === 204 ? '' : JSON.stringify(j)); };

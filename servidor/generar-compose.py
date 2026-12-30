@@ -1,14 +1,14 @@
-"""Genera docker-compose.yml con server.js incluido (el panel de Hostinger no permite 'build')."""
-import pathlib, re
+"""Genera docker-compose.yml con server.js incluido y comprimido (el panel de Hostinger no permite 'build' ni más de 8 KB)."""
+import base64, gzip, pathlib, re
 d = pathlib.Path(__file__).parent
 js = (d / 'server.js').read_text()
 pub = re.search(r"ACT_PUB = '([^']+)'", (d.parent / 'app.js').read_text()).group(1)
-code = ''.join('      ' + l if l.strip() else l for l in js.replace('$', '$$').splitlines(True))
+code = base64.b64encode(gzip.compress(js.encode(), 9, mtime=0)).decode()
 out = f"""# Generado por generar-compose.py; no editar a mano.
 services:
   api:
     image: node:22-alpine
-    command: node /app/server.js
+    command: ["node", "-e", "eval(require('zlib').gunzipSync(Buffer.from(require('fs').readFileSync('/app/server.b64','utf8'),'base64')).toString())"]
     restart: unless-stopped
     init: true
     cap_drop: [ALL]
@@ -19,13 +19,13 @@ services:
       ORIGENES: https://erick-cruz-campos.github.io
       LLAVE_PUBLICA: {pub}
     ports: ["127.0.0.1:3020:3000"]
-    configs: [{{source: srv, target: /app/server.js}}]
+    configs: [{{source: srv, target: /app/server.b64}}]
     volumes: ["datos:/datos"]
     logging: {{options: {{max-size: 5m, max-file: "2"}}}}
 configs:
   srv:
-    content: |
-{code}volumes:
+    content: {code}
+volumes:
   datos:
 """
 assert len(out.encode()) <= 8192, len(out.encode())
