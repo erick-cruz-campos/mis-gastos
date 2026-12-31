@@ -7,3 +7,6 @@ Funciona sin internet una vez instalada. Todos los datos se guardan **solo en el
 ## Instalar
 - **Android (Chrome):** abre la página, toca el menú ⋮ → “Instalar aplicación”.
 - **iPhone (Safari):** abre la página, toca Compartir → “Agregar a inicio”.
+
+## Empezar de cero
+En Configuración → Respaldos, “Reiniciar datos” borra lo capturado y pide tu contraseña antes. Tu usuario, tu contraseña y tu configuración se quedan.
